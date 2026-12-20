@@ -122,6 +122,8 @@ test('opening workflow history is read only and a completed no-change review sur
     assert.equal(request.base_sha256, f.inspect().package_sha256);
     assert.match(instructions, /skill_panel_complete/);
     assert.match(instructions, /Never call apply or recover/);
+    assert.match(instructions, /Compare baseline and candidate on the same cases/);
+    assert.match(instructions, /never reject on behalf of the user/);
     assert.equal(f.service.activity({ skill: request.skill }).requests[0].result, null);
     assert.deepEqual(f.service.request({ request_id: request.request_id }).request, request);
     assert.equal(f.service.activity({ skill: request.skill }).requests.length, 1);

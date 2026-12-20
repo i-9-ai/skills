@@ -223,6 +223,56 @@ test('workspace navigation preserves a candidate but resets approval when leavin
     assert.equal(panel.el('approval').checked, false);
 });
 
+test('history exposes revision pairs, decision receipts and unverified evidence without reviving consent', () => {
+    const panel = view();
+    panel.el('approval').checked = true;
+    const proposal = { ...panel.proposal, created_at: '2026-12-01T00:00:00Z', status: 'rejected' };
+    const activity = {
+        requests: [
+            {
+                request_id: 'r',
+                base_sha256: 'base',
+                created_at: proposal.created_at,
+                result: {
+                    outcome: 'proposal',
+                    summary: 'Scope clarified.',
+                    proposal_id: proposal.proposal_id,
+                    reviewed_files: ['references/guide.md'],
+                },
+            },
+        ],
+        proposals: [proposal],
+    };
+    panel.renderActivity(activity);
+    panel.setWorkspace('history');
+    assert.equal(panel.el('history-view').hidden, false);
+    assert.equal(panel.el('approval').checked, false);
+    assert.equal(panel.el('activity-list').children.length, 1);
+    const text = panel.el('activity-list').textContent;
+    assert.match(text, /base → candidate/);
+    assert.match(text, /Rejected/);
+    assert.match(text, /references\/guide.md/);
+    assert.match(panel.el('activity-note').textContent, /behavioral/i);
+    assert.match(panel.el('review-outcome').textContent, /Rejected/);
+    panel.selected.package_sha256 = 'unrelated';
+    panel.renderActivity(activity);
+    assert.match(panel.el('activity-list').textContent, /neither/i);
+    panel.setWorkspace('overview');
+    assert.equal(panel.el('history-view').hidden, true);
+});
+
+test('a rejected proposal is retained for comparison without edit, apply or recovery controls', () => {
+    const panel = view();
+    panel.renderProposal({ ...panel.proposal, status: 'rejected' });
+    assert.equal(panel.el('apply').disabled, true);
+    assert.equal(panel.el('reject').hidden, true);
+    assert.equal(panel.el('approval-choice').hidden, true);
+    assert.equal(panel.el('recover-prepare').hidden, true);
+    assert.equal(panel.el('edit').disabled, true);
+    assert.match(panel.el('write-feedback-title').textContent, /rejected/i);
+    assert.match(panel.el('write-scope').textContent, /unchanged/i);
+});
+
 test('workspace keyboard navigation skips unavailable comparison and exposes one tab stop', () => {
     const panel = view();
     panel.proposal = null;
@@ -239,11 +289,11 @@ test('workspace keyboard navigation skips unavailable comparison and exposes one
         'overview',
     );
     assert.equal(prevented, true);
-    assert.equal(panel.workspace, 'source');
-    assert.equal(panel.el('tab-source').focused, true);
-    assert.equal(panel.el('tab-source').attributes.tabindex, '0');
+    assert.equal(panel.workspace, 'history');
+    assert.equal(panel.el('tab-history').focused, true);
+    assert.equal(panel.el('tab-history').attributes.tabindex, '0');
     assert.equal(panel.el('tab-overview').attributes.tabindex, '-1');
-    panel.navigateTabs({ key: 'ArrowRight', preventDefault() {} }, 'source');
+    panel.navigateTabs({ key: 'ArrowRight', preventDefault() {} }, 'history');
     assert.equal(panel.workspace, 'overview');
 });
 
@@ -1130,6 +1180,45 @@ test('activity gives no-change results and clickable comparisons without interpr
     assert.equal(panel.el('approval').checked, false);
 });
 
+test('failed history reads do not imply an empty history and the next identical response clears the warning', async () => {
+    const panel = workflowView();
+    panel.activity = { requests: [], proposals: [] };
+    panel.call = async () => {
+        throw new Error('offline');
+    };
+    await assert.rejects(Panel.prototype.loadActivity.call(panel, true), /offline/);
+    assert.match(panel.el('activity-note').textContent, /History unavailable/);
+    panel.call = async () => panel.activity;
+    await Panel.prototype.loadActivity.call(panel, true);
+    assert.match(panel.el('activity-note').textContent, /0 reviews/);
+});
+
+test('rejection needs its own confirmation and a lost reply only allows read-only reconciliation', async () => {
+    const panel = workflowView();
+    const proposal = panel.proposal;
+    const calls = [];
+    panel.call = async (name, args) => {
+        calls.push([name, args]);
+        if (name === 'skill_panel_proposal') return { ...proposal, status: 'rejected' };
+        throw new Error('lost reply');
+    };
+    panel.renderProposal(proposal);
+    assert.equal(panel.el('approval').checked, false);
+    await panel.commit();
+    assert.equal(calls.length, 0);
+    await panel.commit('reject');
+    assert.equal(calls[0][0], 'skill_panel_reject');
+    assert.equal(calls[0][1].action, 'reject');
+    assert.equal(calls[0][1].proposal_id, proposal.proposal_id);
+    assert.match(panel.el('write-feedback-title').textContent, /Rejection unconfirmed/);
+    await panel.commit('reject');
+    assert.equal(calls.length, 1);
+    await panel.refreshProposal();
+    assert.equal(calls.length, 2);
+    assert.equal(panel.el('apply').textContent, 'Rejected');
+    assert.equal(panel.el('reject').hidden, true);
+});
+
 test('activity responses for a previous skill cannot replace the current selection or summary', async () => {
     const panel = workflowView();
     let resolve;
@@ -1297,6 +1386,12 @@ test('global catalog badges distinguish editability without claiming a selected 
     const cards = panel.el('results').children;
     assert.match(cards[0].attributes['aria-label'], /Global · editable/);
     assert.match(cards[1].attributes['aria-label'], /Global · read only/);
+    panel.el('search').value = 'reference';
+    Panel.prototype.renderCatalog.call(panel);
+    assert.match(panel.el('filter-global').textContent, /Global.*2/);
+    assert.match(panel.el('filter-selected').textContent, /Selected.*0/);
+    assert.match(panel.el('result-note').textContent, /1 read only/);
+    assert.match(panel.el('library-summary').textContent, /1 editable, 1 read only/);
     assert.doesNotMatch(cards[0].attributes['aria-label'], /Selected collection/);
 });
 
@@ -1415,6 +1510,11 @@ test('no-candidate reviews and saved older proposals are distinguished without f
     assert.equal(panel.el('view-diff').disabled, false);
     assert.equal(panel.el('view-diff').textContent, 'Open saved diff');
     assert.match(panel.el('diff-status').textContent, /retained proposal/);
+    panel.proposal.status = 'rejected';
+    panel.renderActivity({ requests, proposals: [panel.proposal] });
+    assert.match(panel.el('activity-note').textContent, /^1 review · 1 proposal retained/);
+    assert.match(panel.el('diff-status').textContent, /Separate saved proposal · Rejected/);
+    assert.match(panel.el('progress-decision').textContent, /separate from this review · rejected/);
 });
 
 test('neither diff entrypoint can bypass an unresolved write', async () => {

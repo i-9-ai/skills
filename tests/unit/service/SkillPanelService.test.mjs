@@ -118,6 +118,59 @@ test('a leading UTF-8 BOM is retained in inspection, proposal hashes, apply and 
     assert.deepEqual(fs.readFileSync(f.entrypoint), Buffer.from(before));
 });
 
+test('declining a revision retains both snapshots, blocks application and leaves fresh proposals independent', (t) => {
+    const f = skillPanelFixture(t);
+    const candidate = f.propose();
+    const reject = f.approval(candidate, 'reject');
+    const history = () => f.service.activity({ skill: candidate.skill }).proposals[0];
+    assert.equal(history().status, 'proposed');
+    for (const bad of [
+        { approved: false },
+        { action: 'apply' },
+        { candidate_sha256: 'a'.repeat(64) },
+        { base_sha256: 'b'.repeat(64) },
+    ])
+        assert.throws(() => f.service.reject({ ...reject, ...bad }));
+    assert.equal(f.service.reject(reject).status, 'rejected');
+    assert.equal(f.service.reject(reject).changed, false);
+    assert.equal(history().status, 'rejected');
+    const saved = new SkillPanelService(f.configuration).proposal({
+        proposal_id: candidate.proposal_id,
+    });
+    assert.equal(saved.before, f.before);
+    assert.equal(saved.after, f.after);
+    assert.throws(() => f.service.apply(f.approval(candidate)), failure('panel_conflict'));
+    assert.throws(
+        () => f.service.recover(f.approval(candidate, 'recover')),
+        failure('panel_conflict'),
+    );
+    assert.equal(f.inspect().package_sha256, candidate.base_sha256);
+    const next = f.propose({ after: f.after + '\nAnother revision.\n' });
+    f.service.apply(f.approval(next));
+    assert.throws(() => f.service.reject(f.approval(next, 'reject')), failure('panel_conflict'));
+    assert.equal(history().status, 'applied');
+    f.service.recover(f.approval(next, 'recover'));
+    assert.equal(history().status, 'recovered');
+    fs.writeFileSync(join(f.state, candidate.proposal_id, 'rejected.json'), '{}');
+    assert.throws(history);
+    assert.throws(() => f.service.apply(f.approval(candidate)));
+});
+
+test('rejection refuses a stale package or an interrupted operation and cannot turn it into a decision', (t) => {
+    const f = skillPanelFixture(t);
+    const proposal = f.propose();
+    const reject = () => f.service.reject(f.approval(proposal, 'reject'));
+    fs.appendFileSync(f.entrypoint, '\nChanged externally.\n');
+    assert.throws(reject, failure('panel_conflict'));
+    fs.writeFileSync(f.entrypoint, f.before);
+    f.service.apply(f.approval(proposal));
+    fs.unlinkSync(join(f.state, proposal.proposal_id, 'applied.json'));
+    const history = f.service.activity({ skill: proposal.skill });
+    assert.equal(history.proposals[0].write_intent, 'apply');
+    assert.throws(reject, failure('panel_conflict'));
+    assert.equal(f.inspect().text, f.after);
+});
+
 test('explicit exact approval applies once, preserves other files and recovers once', (t) => {
     const f = skillPanelFixture(t);
     const beforeIdentity = f.inspect().package_sha256;

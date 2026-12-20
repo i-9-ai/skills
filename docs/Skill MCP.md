@@ -13,12 +13,12 @@ the server-selected database. See the complete request, retry contract and CLI
 fallback in [Lifecycle Evidence](https://github.com/i-9-ai/skills/wiki/Lifecycle-Evidence#collect-one-routing-decision).
 
 An optional [local skill-change panel](https://github.com/i-9-ai/skills/wiki/Skill-Change-Panel)
-in candidate source extends this same server only when `--panel-collection` and
+extends this same server only when `--panel-collection` and
 `--panel-state` are explicitly selected. It supplies live inspection, user-clicked
 host-agent handoff, recorded review outcomes, selectable retained candidate diffs
-and operator-approved apply/recover. The backend does not generate text,
-run official/behavioral validation or enable telemetry. Published 0.3.4 and the
-public skills-only plugin do not provide that pilot.
+and operator decisions to reject, apply or recover. The backend does not
+generate text, run official/behavioral validation or enable telemetry.
+Ordinary startup and the public skills-only plugin do not enable this pilot.
 
 ## Start
 
