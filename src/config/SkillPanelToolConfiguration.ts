@@ -31,6 +31,17 @@ export class SkillPanelToolConfiguration {
         name: 'I-9 Skills local change panel',
         mimeType: 'text/html;profile=mcp-app',
     };
+    static readonly evidence = {
+        name: 'skill_panel_evidence',
+        description: 'Summarize observed reads by label and name and quality receipts by matching package content. Requires the current inspection hash and a UTC interval of up to 366 days. No database writes or automatic collection.',
+        inputSchema: object({
+            skill, base_sha256:hash, collection:{type:'string',maxLength:64,pattern:'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$'},
+            from:{type:'string',format:'date-time',maxLength:24},
+            until:{type:'string',format:'date-time',maxLength:24},
+        }),
+        annotations:{readOnlyHint:true,openWorldHint:false},
+        _meta:{ui:{visibility:['app']}},
+    };
     static readonly tools = [
         {
             name: 'skill_panel_open',

@@ -22,6 +22,8 @@ Verify every requirement has an implementation and a check or an explicit limit.
 
 ## Child DOX index
 
+- [Read-only panel evidence](2026-12-20-19-26-44-panel-read-only-evidence.md): opt-in, revision-aware local summaries with no storage creation, migration or activation.
+
 - [Panel library history](2026-12-20-18-54-50-panel-library-history.md): source counts, explicit proposal decisions and isolated acceptance. No automatic activation or history migration.
 
 - [Dependabot Changesets](2026-11-18-17-03-19-dependabot-changesets.md): trusted release-note follow-up, acceptance checks and rollback for eligible dependency PRs; preserves existing notes and requires exact-head writes without merging or publishing.

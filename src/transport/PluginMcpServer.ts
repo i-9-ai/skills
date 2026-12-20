@@ -5,6 +5,9 @@ import { SkillMcpService } from '../service/SkillMcpService.ts';
 export class PluginMcpServer {
     async run(): Promise<void> {
         const [flag, host, ...extra] = process.argv.slice(2);
+        const evidenceDatabase = extra.at(-2) === '--panel-evidence-db'
+            ? extra.splice(-2)[1]
+            : undefined;
         const panel =
             (extra.length === 4 ||
                 (extra.length === 6 && extra[4] === '--panel-global-collection') ||
@@ -18,12 +21,13 @@ export class PluginMcpServer {
                       state: extra[3],
                       globalCollection: extra[5],
                       globalWrite: extra.length === 7,
+                      evidenceDatabase,
                   }
                 : undefined;
         if (
             flag !== '--host' ||
             !['codex', 'claude', 'copilot'].includes(host) ||
-            (extra.length > 0 && panel === undefined)
+            ((extra.length > 0 || evidenceDatabase !== undefined) && panel === undefined)
         ) {
             throw new Error('Select one supported plugin host');
         }
