@@ -261,8 +261,12 @@ test('history exposes revision pairs, decision receipts and unverified evidence 
     assert.equal(panel.el('history-view').hidden, true);
 });
 
-test('an unreadable decision leaves only intact comparisons accessible in History', () => {
+test('an unreadable decision leaves only intact comparisons accessible in History', async () => {
     const panel = view();
+    panel.setWorkspace('compare');
+    panel.el('approval').checked = true;
+    panel.rejectTarget = panel.proposal;
+    panel.el('reject-dialog').showModal();
     panel.renderActivity({
         requests: [],
         proposals: [
@@ -271,11 +275,41 @@ test('an unreadable decision leaves only intact comparisons accessible in Histor
         ],
     });
     assert.equal(panel.currentDiff, null);
+    assert.equal(panel.workspace, 'history');
+    assert.equal(panel.proposal, null);
+    assert.equal(panel.el('approval').checked, false);
+    assert.equal(panel.el('apply').disabled, true);
+    assert.equal(panel.el('reject').hidden, true);
+    assert.equal(panel.el('reject-dialog').open, false);
+    assert.match(panel.el('progress-decision').textContent, /Decision unavailable/);
+    let calls = 0;
+    panel.call = async () => {
+        calls++;
+    };
+    await panel.commit('apply');
+    await panel.commit('reject');
+    assert.equal(calls, 0);
     assert.match(panel.el('diff-status').textContent, /Cannot verify/);
     const [broken, intact] = panel.el('activity-list').children;
     assert.match(broken.textContent, /Decision unavailable/);
     assert.doesNotMatch(broken.textContent, /Compare proposal/);
     assert.match(intact.textContent, /Compare proposal/);
+});
+
+test('a damaged receipt cannot discard an unresolved write or invalidate a different comparison', () => {
+    const panel = view();
+    const open = panel.proposal;
+    const unavailable = { ...open, status: 'unavailable' };
+    panel.renderActivity({
+        requests: [],
+        proposals: [{ ...unavailable, proposal_id: 'unrelated' }],
+    });
+    assert.equal(panel.proposal, open);
+    panel.unresolved = { proposal: open, action: 'apply', confirmed: false };
+    panel.renderActivity({ requests: [], proposals: [unavailable] });
+    assert.equal(panel.proposal, open);
+    assert.equal(panel.unresolved.proposal, open);
+    assert.equal(panel.el('apply').disabled, true);
 });
 
 test('a rejected proposal is retained for comparison without edit, apply or recovery controls', () => {
