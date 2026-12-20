@@ -134,6 +134,7 @@ export class PluginPreparationService {
                                     ? ['--panel-global-collection', panel.globalCollection]
                                     : []),
                                 ...(panel.globalWrite ? ['--panel-global-write'] : []),
+                                ...(panel.evidenceDatabase ? ['--panel-evidence-db', panel.evidenceDatabase] : []),
                             ],
                         },
                     },
@@ -183,6 +184,7 @@ export class PluginPreparationService {
                       profile: 'local-panel',
                       submission_eligibility: 'organization_allowlisting_unverified',
                       global_write: panel.globalWrite,
+                      ...(panel.evidenceDatabase ? {evidence_read_only:true} : {}),
                   }
                 : {}),
         };

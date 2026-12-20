@@ -68,6 +68,7 @@ export class PluginPanelRuntimeRepository {
             panel.collection,
             panel.state,
             ...(panel.globalCollection ? [panel.globalCollection] : []),
+            ...(panel.evidenceDatabase ? [panel.evidenceDatabase] : []),
         ]) {
             panel.assertSeparate(path, selected);
             panel.assertSeparate(physical(path), destination);

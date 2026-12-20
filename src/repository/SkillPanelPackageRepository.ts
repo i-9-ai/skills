@@ -62,6 +62,7 @@ export class SkillPanelPackageRepository {
                 text,
                 sha256: createHash('sha256').update(bytes).digest('hex'),
                 package_sha256,
+                content_sha256: revision.package_sha256,
                 description: String(metadata.description),
                 files: revision.files,
                 bytes: revision.bytes,

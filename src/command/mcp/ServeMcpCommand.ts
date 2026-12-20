@@ -15,6 +15,11 @@ export default class ServeMcpCommand extends Command {
         'Serve the installed catalog and optional explicit read metrics through one stdio MCP.';
 
     static flags = {
+        'panel-evidence-db': Flags.string({
+            description: 'Optional existing absolute SQLite file for explicit read-only History queries.',
+            dependsOn: ['panel-collection','panel-state'],
+            exclusive: ['db'],
+        }),
         'panel-global-collection': Flags.string({
             description:
                 'Additional global skill collection, read only by default; requires both panel paths. No automatic home discovery.',
@@ -65,6 +70,7 @@ export default class ServeMcpCommand extends Command {
                           state: flags['panel-state']!,
                           globalCollection: flags['panel-global-collection'],
                           globalWrite: flags['panel-global-write'],
+                          evidenceDatabase: flags['panel-evidence-db'],
                       },
         }).serve();
     }
