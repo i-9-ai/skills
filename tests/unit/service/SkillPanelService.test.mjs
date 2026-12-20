@@ -152,8 +152,33 @@ test('declining a revision retains both snapshots, blocks application and leaves
     f.service.recover(f.approval(next, 'recover'));
     assert.equal(history().status, 'recovered');
     fs.writeFileSync(join(f.state, candidate.proposal_id, 'rejected.json'), '{}');
-    assert.throws(history);
+    const proposals = f.service.activity({ skill: candidate.skill }).proposals;
+    assert.equal(
+        proposals.find((item) => item.proposal_id === candidate.proposal_id).status,
+        'unavailable',
+    );
+    assert.equal(
+        proposals.find((item) => item.proposal_id === next.proposal_id).status,
+        'recovered',
+    );
+    assert.equal(f.service.proposal({ proposal_id: next.proposal_id }).status, 'recovered');
+    assert.throws(() => f.service.proposal({ proposal_id: candidate.proposal_id }));
     assert.throws(() => f.service.apply(f.approval(candidate)));
+});
+
+test('an interrupted decision write never publishes a partial receipt and a fresh rejection can succeed', (t) => {
+    const f = skillPanelFixture(t);
+    const proposal = f.propose();
+    const reject = () => f.service.reject(f.approval(proposal, 'reject'));
+    const failurePoint = t.mock.method(fs, 'fsyncSync', () => {
+        throw new Error('interrupted flush');
+    });
+    assert.throws(reject, failure('panel_storage_unavailable'));
+    failurePoint.mock.restore();
+    assert.equal(fs.existsSync(join(f.state, proposal.proposal_id, 'rejected.json')), false);
+    assert.equal(f.service.proposal({ proposal_id: proposal.proposal_id }).status, 'proposed');
+    assert.equal(reject().status, 'rejected');
+    assert.equal(f.inspect().text, f.before);
 });
 
 test('rejection refuses a stale package or an interrupted operation and cannot turn it into a decision', (t) => {

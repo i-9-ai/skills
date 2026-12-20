@@ -350,6 +350,10 @@ files and proposals with short package fingerprints and recorded decisions.
 The pair is compared with the last inspection. A match is not authorization.
 The proposal opens against actual disk bytes before any decision. If history
 cannot load, **Check for results** retries without sending another request.
+**Decision unavailable** isolates an unreadable decision. Other comparisons
+remain accessible. Preserve the affected proposal and both snapshots. Never
+delete an unreadable receipt to permit a write. A stopped writer may leave
+a private `.receipt-*.tmp` file. Only the final, verified receipt counts.
 
 **View proposed diff** and the **Diff & approval** tab become available as soon
 as a retained proposal is listed. Either action reloads its authoritative state

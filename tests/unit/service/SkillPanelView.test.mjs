@@ -261,6 +261,23 @@ test('history exposes revision pairs, decision receipts and unverified evidence 
     assert.equal(panel.el('history-view').hidden, true);
 });
 
+test('an unreadable decision leaves only intact comparisons accessible in History', () => {
+    const panel = view();
+    panel.renderActivity({
+        requests: [],
+        proposals: [
+            { ...panel.proposal, status: 'unavailable' },
+            { ...panel.proposal, proposal_id: 'another', status: 'recovered' },
+        ],
+    });
+    assert.equal(panel.currentDiff, null);
+    assert.match(panel.el('diff-status').textContent, /Cannot verify/);
+    const [broken, intact] = panel.el('activity-list').children;
+    assert.match(broken.textContent, /Decision unavailable/);
+    assert.doesNotMatch(broken.textContent, /Compare proposal/);
+    assert.match(intact.textContent, /Compare proposal/);
+});
+
 test('a rejected proposal is retained for comparison without edit, apply or recovery controls', () => {
     const panel = view();
     panel.renderProposal({ ...panel.proposal, status: 'rejected' });

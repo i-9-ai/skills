@@ -267,7 +267,7 @@ export class SkillEvolutionRepository {
                         candidate_sha256: proposal.candidate_sha256,
                         rationale: proposal.rationale,
                         created_at: proposal.created_at,
-                        ...this.decision(state, proposal),
+                        ...this.listedDecision(state, proposal),
                         verification: 'inspect_before_deciding',
                     }))
                     .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -630,6 +630,15 @@ export class SkillEvolutionRepository {
         };
     }
 
+    private listedDecision(state: SafeRoot, receipt: PanelProposal) {
+        try {
+            return this.decision(state, receipt);
+        } catch {
+            // Only the list tolerates a broken decision. Opening and all mutations fail closed.
+            return { status: 'unavailable', write_intent: null };
+        }
+    }
+
     private decision(state: SafeRoot, receipt: PanelProposal) {
         const recorded = (action: string) =>
             this.hasRecord(state, `${receipt.proposal_id}/${action}.json`, receipt, action);
@@ -701,11 +710,28 @@ export class SkillEvolutionRepository {
         const target = state.inspect(filename, { allowMissingLeaf: true });
         if (target.info !== null) this.conflict();
         state.verifySnapshot(target, { includeLeaf: false });
-        fs.writeFileSync(
-            target.absolute,
-            JSON.stringify({ payload, sha256: hash(JSON.stringify(payload)) }) + '\n',
-            { flag: 'wx', mode: 0o600 },
-        );
+        // The store lock serializes writers. Publish only a complete, flushed receipt.
+        const temporary = join(dirname(target.absolute), `.receipt-${randomUUID()}.tmp`);
+        const fd = fs.openSync(temporary, 'wx', 0o600);
+        const opened = fs.fstatSync(fd);
+        let published = false;
+        try {
+            fs.writeFileSync(
+                fd,
+                JSON.stringify({ payload, sha256: hash(JSON.stringify(payload)) }) + '\n',
+            );
+            fs.fsyncSync(fd);
+            state.verifySnapshot(target, { includeLeaf: false });
+            const staged = fs.lstatSync(temporary);
+            if (staged.dev !== opened.dev || staged.ino !== opened.ino || staged.nlink !== 1)
+                this.conflict();
+            if (state.inspect(filename, { allowMissingLeaf: true }).info !== null) this.conflict();
+            fs.renameSync(temporary, target.absolute);
+            published = true;
+        } finally {
+            fs.closeSync(fd);
+            if (!published) this.cleanTemporary(temporary, opened);
+        }
     }
 
     private withState<T>(
@@ -855,21 +881,23 @@ export class SkillEvolutionRepository {
             temporary = undefined;
         } finally {
             if (descriptor !== undefined) fs.closeSync(descriptor);
-            if (temporary && identity) {
-                try {
-                    const current = fs.lstatSync(temporary);
-                    if (
-                        current.dev === identity.dev &&
-                        current.ino === identity.ino &&
-                        !current.isSymbolicLink()
-                    )
-                        fs.unlinkSync(temporary);
-                } catch {
-                    /* Never clean an unknown file. */
-                }
-            }
+            if (temporary && identity) this.cleanTemporary(temporary, identity);
             root?.close();
             collection.close();
+        }
+    }
+
+    private cleanTemporary(temporary: string, identity: fs.Stats) {
+        try {
+            const current = fs.lstatSync(temporary);
+            if (
+                current.dev === identity.dev &&
+                current.ino === identity.ino &&
+                !current.isSymbolicLink()
+            )
+                fs.unlinkSync(temporary);
+        } catch {
+            /* Never clean an unknown file. */
         }
     }
 
