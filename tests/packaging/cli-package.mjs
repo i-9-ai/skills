@@ -965,7 +965,12 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
         });
         assert.equal(response.status, 0, response.stderr);
         const replies = response.stdout.trim().split('\n').map(JSON.parse);
-        assert.equal(replies.find((reply) => reply.id === 2).result.tools.length, 9);
+        const panelTools = replies.find((reply) => reply.id === 2).result.tools;
+        assert.equal(panelTools.length, 10);
+        assert.deepEqual(
+            panelTools.find((tool) => tool.name === 'skill_panel_reject')._meta.ui.visibility,
+            ['app'],
+        );
         assert.equal(
             replies.find((reply) => reply.id === 3).result.contents[0].text,
             readFileSync(join(retainedPanel, 'runtime/assets/skill-panel.html'), 'utf8'),
