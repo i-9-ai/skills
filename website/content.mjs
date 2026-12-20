@@ -76,7 +76,7 @@ export const messages = {
             emphasis: 'Approve the change.',
             badge: 'Local dashboard pilot',
             description:
-                'Filter selected and global skills by source. Open History to compare revisions and see which proposals you applied, rejected or restored.',
+                'Filter selected and global skills by source. Open History to compare revisions and see which proposals you applied, rejected or restored. With an optional read-only database, check recorded reads and evaluations for matching content.',
             steps: [
                 {
                     title: 'Read the whole package',
@@ -239,7 +239,7 @@ export const messages = {
             emphasis: 'Aprove a mudança.',
             badge: 'Piloto de painel local',
             description:
-                'Filtre as skills selecionadas e globais por origem. Abra o histórico para comparar versões e ver quais propostas você aplicou, recusou ou reverteu.',
+                'Filtre as skills selecionadas e globais por origem. Abra o histórico para comparar versões e ver quais propostas você aplicou, recusou ou reverteu. Com uma base opcional somente para leitura, consulte as leituras registradas e as avaliações do mesmo conteúdo.',
             steps: [
                 {
                     title: 'Leia o pacote inteiro',
@@ -405,7 +405,7 @@ export const messages = {
             emphasis: 'Apruebe el cambio.',
             badge: 'Piloto de panel local',
             description:
-                'Filtre las skills seleccionadas y globales por origen. Abra el historial para comparar versiones y ver qué propuestas aplicó, rechazó o revirtió.',
+                'Filtre las skills seleccionadas y globales por origen. Abra el historial para comparar versiones y ver qué propuestas aplicó, rechazó o revirtió. Con una base de datos opcional de solo lectura, consulte las lecturas registradas y las evaluaciones del mismo contenido.',
             steps: [
                 {
                     title: 'Lea el paquete completo',

@@ -913,6 +913,7 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
     mkdirSync(panelParent);
     const panelOutput = join(panelParent, 'i9-skills');
     const retainedPanel = join(root, 'relocated panel');
+    const panelEvidence = join(root, 'panel-evidence.db');
     const preparedPanel = JSON.parse(
         run(
             process.execPath,
@@ -929,12 +930,15 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
                 '--panel-global-collection',
                 globalPanel,
                 '--panel-global-write',
+                '--panel-evidence-db',
+                panelEvidence,
                 '--write',
             ],
             root,
         ),
     );
     assert.equal(preparedPanel.profile, 'local-panel');
+    assert.equal(preparedPanel.evidence_read_only, true);
     assert.equal(preparedPanel.submission_eligibility, 'organization_allowlisting_unverified');
     const localManifest = JSON.parse(readFileSync(join(panelOutput, 'plugin.json')));
     assert.equal(localManifest.extensions['com.openai'].requires_local_executor, true);
@@ -966,7 +970,16 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
         assert.equal(response.status, 0, response.stderr);
         const replies = response.stdout.trim().split('\n').map(JSON.parse);
         const panelTools = replies.find((reply) => reply.id === 2).result.tools;
-        assert.equal(panelTools.length, 10);
+        assert.equal(panelTools.length, 11);
+        assert.deepEqual(
+            panelTools.find((tool) => tool.name === 'skill_panel_evidence')._meta.ui.visibility,
+            ['app'],
+        );
+        assert.equal(
+            replies.find((reply) => reply.id === 5).result.structuredContent.evidence_enabled,
+            true,
+        );
+        assert.equal(existsSync(panelEvidence), false);
         assert.deepEqual(
             panelTools.find((tool) => tool.name === 'skill_panel_reject')._meta.ui.visibility,
             ['app'],

@@ -41,13 +41,23 @@ export class SkillMemoryRepository {
         return this.connection.snapshot(() => {
             const reads = this.readRows(query);
             return {
-                collection: query.collection, skill:query.skill, from:query.from, until:query.until,
+                collection: query.collection,
+                skill: query.skill,
+                from: query.from,
+                until: query.until,
                 reads: reads.length,
-                sessions: new Set(reads.map(row => row.session)).size,
-                unknown_revision: reads.filter(row => row.revision === 'unknown').length,
-                content_sha256:content,
-                matching_revision: content ? reads.filter(row => row.revision === content).length : null,
-                quality: content ? new SkillQualityRepository(this.connection).contentSummary(this.qualityQuery(query),content) : null,
+                sessions: new Set(reads.map((row) => row.session)).size,
+                unknown_revision: reads.filter((row) => row.revision === 'unknown').length,
+                content_sha256: content,
+                matching_revision: content
+                    ? reads.filter((row) => row.revision === content).length
+                    : null,
+                quality: content
+                    ? new SkillQualityRepository(this.connection).contentSummary(
+                          this.qualityQuery(query),
+                          content,
+                      )
+                    : null,
             };
         });
     }

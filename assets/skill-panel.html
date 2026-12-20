@@ -82,7 +82,18 @@
                 border: 1px solid var(--line);
                 cursor: pointer;
             }
-            #resource-select {
+            #evidence-result {
+                white-space: pre-line;
+                overflow-wrap: anywhere;
+                line-height: 1.6;
+            }
+            #evidence input, #evidence select {
+                margin: 4px 0 10px;
+                color: inherit;
+                font: inherit;
+                box-sizing: border-box;
+            }
+            #evidence input, #evidence select, #resource-select {
                 width: 100%;
                 min-height: 44px;
                 padding: 8px 12px;
@@ -1277,9 +1288,8 @@
                                 </div>
                                 <div>
                                     <dt>Official / behavioral evidence</dt>
-                                    <dd class="muted">
-                                        Not loaded by this pilot. Review and readiness are not
-                                        inferred from a read.
+                                    <dd class="muted" id="evidence-limit">
+                                        No evidence database selected. A read cannot establish readiness.
                                     </dd>
                                 </div>
                             </dl>
@@ -1299,6 +1309,20 @@
                         hidden
                     >
                         <h3>Reviews and proposals</h3>
+                        <details id="evidence" hidden>
+                            <summary>Usage and evaluations · read only</summary>
+                            <p class="footnote">Enter the collection label used when recording evidence, such as project or global. Reads match a label and skill name. Copies can share both. Evaluations match package content.</p>
+                            <label for="evidence-label">Recorded collection</label>
+                            <input id="evidence-label" maxlength="64" autocomplete="off" spellcheck="false" placeholder="e.g. project" />
+                            <label for="evidence-days">Period ending now</label>
+                            <select id="evidence-days">
+                                <option value="7">Last 7 days</option>
+                                <option value="30" selected>Last 30 days</option>
+                                <option value="90">Last 90 days</option>
+                            </select>
+                            <button id="evidence-load" type="button">Check local evidence</button>
+                            <p id="evidence-result" role="status" class="footnote"></p>
+                        </details>
                         <p id="activity-note" class="footnote" role="status">
                             Select a skill to see its saved work.
                         </p>
@@ -1568,6 +1592,11 @@
                         this.run(() => this.loadCatalog()),
                     );
                     this.el('search').addEventListener('input', () => this.renderCatalog());
+                    this.el('evidence-load').addEventListener('click', () =>
+                        this.run(() => this.loadEvidence()),
+                    );
+                    for (const id of ['evidence-label','evidence-days'])
+                        this.el(id).addEventListener('input', () => this.clearEvidence());
                     for (const source of ['all', 'selected', 'global']) {
                         this.el('filter-' + source).addEventListener('click', () => {
                             this.el('source-filter').value = source;
@@ -1857,6 +1886,8 @@
                         for (const warning of result.warnings) warnings.add(warning);
                     }
                     this.catalog = catalog;
+                    this.evidenceEnabled = result.evidence_enabled === true;
+                    this.clearEvidence(true);
                     this.el('connection').textContent =
                         'Connected to selected collection "' +
                         result.collection +
@@ -1971,7 +2002,67 @@
                     await this.loadActivity(true);
                 }
 
+                clearEvidence(reset = false) {
+                    this.evidenceRequest = null;
+                    this.el('evidence-result').textContent = '';
+                    if (reset) {
+                        this.el('evidence').hidden = !this.evidenceEnabled;
+                        this.el('evidence-limit').textContent = this.evidenceEnabled
+                            ? 'Open History to check recorded evidence. Results never approve a change.'
+                            : 'No evidence database selected. A read cannot establish readiness.';
+                        this.el('evidence-label').value = '';
+                    }
+                }
+
+                async loadEvidence() {
+                    if (!this.evidenceEnabled || !this.selected) return;
+                    const label = this.el('evidence-label').value.trim();
+                    const output = this.el('evidence-result');
+                    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(label)) {
+                        output.textContent = 'Enter a recorded label using lowercase letters, digits and single hyphens.';
+                        this.el('evidence-label').focus();
+                        return;
+                    }
+                    const end = Date.now();
+                    const query = {
+                        skill: this.selected.skill,
+                        base_sha256: this.selected.package_sha256 || this.selected.sha256,
+                        collection: label,
+                        from: new Date(end - Number(this.el('evidence-days').value) * 86400000).toISOString(),
+                        until: new Date(end).toISOString(),
+                    };
+                    this.evidenceRequest = query;
+                    output.textContent = 'Checking the selected period…';
+                    try {
+                        const data = await this.call('skill_panel_evidence', query);
+                        if (this.evidenceRequest !== query) return;
+                        const lines = [
+                            data.collection + ' / ' + data.skill + ' · ' + new Date(data.from).toLocaleString() + ' – ' + new Date(data.until).toLocaleString(),
+                            data.reads
+                                ? 'Recorded reads · ' + data.reads + '   Sessions · ' + data.sessions + '   Unknown revision · ' + data.unknown_revision
+                                : 'No matching reads recorded. Check the label and period. Coverage is unknown.',
+                        ];
+                        if (!data.quality) {
+                            lines.push('Only SKILL.md was inspected. Full package comparisons are unavailable.');
+                        } else {
+                            lines.push('Package ' + data.content_sha256.slice(0, 12) + ' · reads with this content hash · ' + data.matching_revision);
+                            if (!data.quality.matching.length) lines.push('No evaluation receipts for this content.');
+                            for (const group of data.quality.matching) {
+                                lines.push([group.kind, group.assurance, group.result, group.count].join(' · ').replaceAll('_', ' '));
+                            }
+                            if (data.quality.other_content)
+                                lines.push('Excluded receipts for other content · ' + data.quality.other_content);
+                        }
+                        lines.push('These observations do not establish effectiveness or authorize changes.');
+                        output.textContent = lines.join('\n');
+                    } catch (error) {
+                        if (this.evidenceRequest === query)
+                            output.textContent = 'Evidence unavailable. ' + error.message;
+                    }
+                }
+
                 renderSelection(result) {
+                    this.clearEvidence(true);
                     this.el('selected-title').textContent = result.name || result.skill;
                     this.el('selected-origin').textContent =
                         (result.source === 'global'
@@ -1993,7 +2084,9 @@
                         result.files +
                         ' files · ' +
                         result.bytes +
-                        ' bytes. Usage and behavioral evidence unavailable here. Check History for saved decisions.' +
+                        (this.evidenceEnabled
+                            ? ' bytes. Check History for local evidence and saved decisions.'
+                            : ' bytes. Usage and behavioral evidence unavailable here. Check History for saved decisions.') +
                         (result.read_only_reason ? ' ' + result.read_only_reason : '');
                     this.el('source').value = result.text;
                     this.renderResources(result);
@@ -2267,7 +2360,8 @@
                     this.el('activity-note').textContent =
                         count(activity.requests.length, 'review') + ' · ' +
                         count(activity.proposals.length, 'proposal') +
-                        ' retained. Open a diff to verify live files. Official and behavioral results are unavailable here.';
+                        ' retained. Open a diff to verify live files.' +
+                        (this.evidenceEnabled ? ' Evidence loads only on request.' : ' Official and behavioral results are unavailable here.');
                     for (const request of activity.requests) {
                         const card = document.createElement('article');
                         card.className = 'workflow-card saved-work';
@@ -2827,6 +2921,7 @@
                     this.el('manual-candidate').disabled = this.el('evolve').disabled;
                     this.el('request-send').disabled = this.el('evolve').disabled;
                     this.el('activity-refresh').disabled = this.busy || !this.selected;
+                    this.el('evidence-load').disabled = this.busy || !this.selected || !this.evidenceEnabled;
                     this.el('view-diff').disabled = this.busy || blocked || !this.currentDiff;
                     this.el('continue-current').disabled =
                         this.busy ||

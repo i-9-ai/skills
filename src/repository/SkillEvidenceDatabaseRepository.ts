@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DatabaseSync } from 'node:sqlite';
-import { closeSync, constants, lstatSync, openSync, realpathSync } from 'node:fs';
+import { closeSync, constants, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { PluginDataRepository } from './PluginDataRepository.ts';
 import { dirname, isAbsolute } from 'node:path';
 import { SkillReadMigration } from '../migration/SkillReadMigration.ts';
 
@@ -8,6 +9,23 @@ import { SkillReadMigration } from '../migration/SkillReadMigration.ts';
 export class SkillEvidenceDatabaseRepository {
     readonly database: DatabaseSync;
     private closed = false;
+
+    static openPanelSnapshot(filename: string, collections: string[], state: string) {
+        const roots = lstatSync(state, { throwIfNoEntry: false })
+            ? [...collections, state]
+            : collections;
+        new PluginDataRepository().verifyDatabase(filename, roots);
+        // SQLite can create shared-memory sidecars even for a read-only WAL connection.
+        const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+            const versions = Buffer.alloc(2);
+            if (readSync(fd, versions, 0, 2, 18) !== 2 || versions[0] !== 1 || versions[1] !== 1)
+                throw new Error('Select a rollback-journal SQLite database.');
+        } finally {
+            closeSync(fd);
+        }
+        return new SkillEvidenceDatabaseRepository(filename, { readOnly: true });
+    }
 
     constructor(filename: string, { readOnly = false } = {}) {
         if (!isAbsolute(filename)) throw new Error('Database path must be absolute');
