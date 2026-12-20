@@ -223,6 +223,42 @@ test('workspace navigation preserves a candidate but resets approval when leavin
     assert.equal(panel.el('approval').checked, false);
 });
 
+test('History requires a deliberate lookup and clears unavailable or superseded evidence', async () => {
+    const panel = view();
+    panel.evidenceEnabled = true;
+    const output = panel.el('evidence-result');
+    const label = panel.el('evidence-label');
+    panel.el('evidence-days').value = '7';
+    label.value = 'demo';
+    let complete;
+    panel.call = async (name, input) => {
+        assert.equal(name, 'skill_panel_evidence');
+        assert.equal(input.base_sha256, 'base');
+        assert.equal(Date.parse(input.until) - Date.parse(input.from), 7 * 86400000);
+        return new Promise((resolve) => {
+            complete = resolve;
+        });
+    };
+    const loading = panel.loadEvidence();
+    assert.match(output.textContent, /Checking/);
+    panel.clearEvidence(true);
+    complete({ reads: 44 });
+    await loading;
+    assert.equal(output.textContent, '');
+    assert.equal(label.value, '');
+    label.value = 'global';
+    panel.call = async () => {
+        throw new Error('Storage offline');
+    };
+    await panel.loadEvidence();
+    assert.match(output.textContent, /Evidence unavailable.*Storage offline/);
+    panel.call = async () => ({ reads: 0, quality: null });
+    await panel.loadEvidence();
+    assert.match(output.textContent, /No matching reads/);
+    assert.match(output.textContent, /Full package comparisons are unavailable/);
+    assert.doesNotMatch(output.textContent, /offline/);
+});
+
 test('history exposes revision pairs, decision receipts and unverified evidence without reviving consent', () => {
     const panel = view();
     panel.el('approval').checked = true;

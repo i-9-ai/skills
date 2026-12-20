@@ -27,6 +27,7 @@ export type SkillMcpOptions = {
         state: string;
         globalCollection?: string;
         globalWrite?: boolean;
+        evidenceDatabase?: string;
     };
 };
 
@@ -55,6 +56,7 @@ export class SkillMcpService {
                     options.panel.state,
                     options.panel.globalCollection,
                     options.panel.globalWrite,
+                    options.panel.evidenceDatabase,
                 ),
             );
     }

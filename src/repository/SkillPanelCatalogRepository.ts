@@ -151,6 +151,7 @@ export class SkillPanelCatalogRepository {
                 description: entry.description,
                 sha256: createHash('sha256').update(bytes).digest('hex'),
                 package_sha256: null,
+                content_sha256: null,
                 files: 1,
                 bytes: bytes.length,
                 inspection_scope: 'SKILL.md only',

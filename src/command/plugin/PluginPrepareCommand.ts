@@ -19,6 +19,10 @@ export default class PluginPrepareCommand extends Command {
             default: false,
             description: 'Create the artifact; preview without writes is the default.',
         }),
+        'panel-evidence-db': Flags.string({
+            description:
+                'Optional existing absolute SQLite file for explicit read-only History queries.',
+        }),
         'panel-collection': Flags.string({
             description: 'Explicit editable local skills directory; requires panel-state.',
         }),
@@ -44,6 +48,7 @@ export default class PluginPrepareCommand extends Command {
     async run(): Promise<void> {
         const { flags } = await this.parse(PluginPrepareCommand);
         const panelSelected =
+            flags['panel-evidence-db'] !== undefined ||
             flags['panel-collection'] !== undefined ||
             flags['panel-state'] !== undefined ||
             flags['panel-global-collection'] !== undefined ||
@@ -56,6 +61,7 @@ export default class PluginPrepareCommand extends Command {
                   flags['panel-state']!,
                   flags['panel-global-collection'],
                   flags['panel-global-write'],
+                  flags['panel-evidence-db'],
               )
             : undefined;
         const result = new PluginPreparationService().prepare(
