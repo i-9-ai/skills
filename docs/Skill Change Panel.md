@@ -27,7 +27,7 @@ Both flags are required together. The dependency-free local plugin entrypoint
 accepts the same selections after `--host codex`, `--host claude` or
 `--host copilot`. This is an explicit configuration choice; existing manifests
 do not silently turn the panel or its write operations on. The explicitly selected
-pilot mode exposes only its ten panel tools; unrelated evidence/database writes
+pilot mode exposes ten panel tools by default. Evidence writes
 are unavailable. Without these flags, the normal catalog and telemetry MCP keeps
 its existing tools and contracts.
 
@@ -292,6 +292,46 @@ grant a fallback write permission.
 Removing the switch disables new global mutation; preserve all retained state.
 No global catalog, telemetry or public plugin configuration is synchronized.
 
+## Check recorded evidence
+
+The optional eleventh tool reads an existing local evidence database. Only
+the owner configuring the server can choose the file. Leave the option out
+to stay disconnected. Example with disposable paths
+
+```sh
+node bin/index.mjs mcp serve \
+  --panel-collection /absolute/pilot/skills \
+  --panel-state /absolute/pilot/proposals \
+  --panel-evidence-db /absolute/data/skills-usage.db
+```
+
+For a prepared local plugin, append the same evidence flag to `plugin prepare`.
+Keep the generated configuration private. It includes the path and excludes
+database bytes. Only use a trusted local client. App visibility is a hint and
+the host can request summaries for any recorded label and inspected skill name.
+Remove the flag and restart or reprepare to disconnect.
+
+1. Select a skill and open **History → Usage and evaluations**. Enter the
+   recorded label, for example `project` or `global`, then choose 7, 30 or 90
+   days. **Check local evidence** is the only lookup. Labels can span multiple
+   folders. A zero count means no matching records in that interval.
+2. Read counts and distinct sessions describe the label and name. Hook reads
+   can have an unknown revision. Only literal matches to the inspected content
+   digest count as matching read digests. These records do not prove execution.
+3. Compare recorded official or behavioral outcomes by assurance level. A
+   caller assertion is self-reported. Matching content does not authenticate
+   the source, grade or process. Other content is counted separately. A
+   SKILL.md-only inspection cannot establish full package identity. Permission
+   changes affect the approval hash independently of the content digest.
+
+Use a canonical absolute path to an existing, current rollback-journal SQLite
+file outside the selected roots, staging and state. Missing, linked, WAL-mode
+or incompatible stores remain unavailable. The panel never upgrades a schema,
+creates a database, enables collection or opens evidence on startup. For a
+changed source, inspect again. For a query over 5,000 read rows across the
+period or 100 matching quality receipts, shorten the period. The lookup
+returns aggregates without session identifiers, artifact locations or prompts.
+
 ## From a signal to a decision
 
 1. **Locate the problem.** Filter by source. Counts describe the loaded
@@ -308,7 +348,7 @@ No global catalog, telemetry or public plugin configuration is synchronized.
    observed outcomes and both package identities. Use the separate
    [behavioral benchmark](https://github.com/i-9-ai/skills/wiki/Behavioral-Benchmark)
    for comparable executions. The panel asks for evidence in the agent report.
-   It does not run those cases, load usage data or infer improvement from a
+   It does not run those cases or infer improvement from a
    passing structural check. Missing evidence stays unknown.
 4. **Decide on the exact pair.** Check the report, inspected files, word-level
    diff and validation limits. **Keep proposal** postpones a decision.

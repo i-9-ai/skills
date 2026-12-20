@@ -121,20 +121,23 @@ event_id,correlation_id,collection,skill,source_key,identity_key,source_json,occ
         const rows = this.periodRows(this.validator.query(value));
         if (rows.length > 100) throw new SkillOperationError('query_limit_exceeded');
 
-        const groups = new Map<string, {kind:string; assurance:string; result:string; count:number}>();
+        const groups = new Map<
+            string,
+            { kind: string; assurance: string; result: string; count: number }
+        >();
         let otherContent = 0;
         for (const row of rows) {
-            const {source,kind,assurance,result} = this.receipt(row).receipt.payload;
+            const { source, kind, assurance, result } = this.receipt(row).receipt.payload;
             if (source.package_sha256 !== digest) {
                 otherContent++;
                 continue;
             }
-            const key = JSON.stringify([kind,assurance,result]);
-            const group = groups.get(key) ?? {kind,assurance,result,count:0};
+            const key = JSON.stringify([kind, assurance, result]);
+            const group = groups.get(key) ?? { kind, assurance, result, count: 0 };
             group.count++;
-            groups.set(key,group);
+            groups.set(key, group);
         }
-        return {matching:[...groups.values()], other_content:otherContent};
+        return { matching: [...groups.values()], other_content: otherContent };
     }
 
     private projectQuery(query: SkillQualityQuery) {

@@ -10,7 +10,13 @@ export class SkillPanelConfiguration {
     readonly evidenceDatabase?: string;
     static readonly resourceUri = 'ui://i9-skills/skill-panel/v1.html';
 
-    constructor(collection: string, state: string, globalCollection?: string, globalWrite = false, evidenceDatabase?: string) {
+    constructor(
+        collection: string,
+        state: string,
+        globalCollection?: string,
+        globalWrite = false,
+        evidenceDatabase?: string,
+    ) {
         if (typeof globalWrite !== 'boolean' || (globalWrite && !globalCollection)) {
             throw new Error('Global editing requires an explicitly selected global collection.');
         }
@@ -33,9 +39,13 @@ export class SkillPanelConfiguration {
             this.assertSeparate(this.globalCollection, this.state);
         }
         if (evidenceDatabase !== undefined) {
-            if (!isAbsolute(evidenceDatabase) || !evidenceDatabase.isWellFormed() ||
-                /[\0\r\n]/u.test(evidenceDatabase) || resolve(evidenceDatabase) !== evidenceDatabase ||
-                evidenceDatabase.split(sep).includes('.system')) {
+            if (
+                !isAbsolute(evidenceDatabase) ||
+                !evidenceDatabase.isWellFormed() ||
+                /[\0\r\n]/u.test(evidenceDatabase) ||
+                resolve(evidenceDatabase) !== evidenceDatabase ||
+                evidenceDatabase.split(sep).includes('.system')
+            ) {
                 throw new Error('Select a canonical absolute evidence database path.');
             }
             this.assertSeparate(evidenceDatabase, this.state);

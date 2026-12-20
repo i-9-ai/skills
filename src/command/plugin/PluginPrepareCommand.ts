@@ -20,7 +20,8 @@ export default class PluginPrepareCommand extends Command {
             description: 'Create the artifact; preview without writes is the default.',
         }),
         'panel-evidence-db': Flags.string({
-            description: 'Optional existing absolute SQLite file for explicit read-only History queries.',
+            description:
+                'Optional existing absolute SQLite file for explicit read-only History queries.',
         }),
         'panel-collection': Flags.string({
             description: 'Explicit editable local skills directory; requires panel-state.',

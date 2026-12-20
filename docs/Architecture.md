@@ -37,6 +37,7 @@ flowchart LR
     MCP -->|explicit panel collection and state| Panel[Optional local change panel]
     Prepared[Prepared plugin with retained compiled runtime] -->|installed local MCP| Panel
     Panel -->|user-clicked host message| Review[Host agent review]
+    Panel -->|explicit History query and optional read-only file| Evidence
     Review -->|recorded outcome| Activity[Saved reviews and proposals]
     Activity -->|selected proposal| Proposal
     Panel -->|supplied candidate| Proposal[Retained preimage, exact diff and local checks]

@@ -5,9 +5,8 @@ import { SkillMcpService } from '../service/SkillMcpService.ts';
 export class PluginMcpServer {
     async run(): Promise<void> {
         const [flag, host, ...extra] = process.argv.slice(2);
-        const evidenceDatabase = extra.at(-2) === '--panel-evidence-db'
-            ? extra.splice(-2)[1]
-            : undefined;
+        const evidenceDatabase =
+            extra.at(-2) === '--panel-evidence-db' ? extra.splice(-2)[1] : undefined;
         const panel =
             (extra.length === 4 ||
                 (extra.length === 6 && extra[4] === '--panel-global-collection') ||

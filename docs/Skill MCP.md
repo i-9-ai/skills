@@ -20,6 +20,14 @@ and operator decisions to reject, apply or recover. The backend does not
 generate text, run official/behavioral validation or enable telemetry.
 Ordinary startup and the public skills-only plugin do not enable this pilot.
 
+With a separate `--panel-evidence-db`, the local app also advertises
+`skill_panel_evidence`. Supply exactly `skill` from the catalog, `base_sha256`
+from the current inspection (package hash or entrypoint hash for limited
+inspection), a recorded `collection` slug and UTC millisecond timestamps
+`from` (inclusive) and `until` (exclusive), at most 366 days apart.
+The result separates label-level read counts from quality receipts for the
+inspected content. See [History limits](https://github.com/i-9-ai/skills/wiki/Skill-Change-Panel#check-recorded-evidence).
+
 ## Start
 
 Use Node.js 24+ and run `npm ci` explicitly in the checkout first. Configure a

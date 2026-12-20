@@ -12,6 +12,75 @@ import {
 import { skillPanelFixture } from '../../unit/fixture/SkillPanelFixture.mjs';
 import { SkillPanelConfiguration } from '../../../src/config/SkillPanelConfiguration.ts';
 import { SkillPanelService } from '../../../src/service/SkillPanelService.ts';
+import { SkillReadRepository } from '../../../src/repository/SkillReadRepository.ts';
+import { query } from '../../unit/fixture/SkillQualityFixture.mjs';
+
+test('explicit read-only History works through both launchers without granting evidence writes', (t) => {
+    const f = skillPanelFixture(t);
+    const db = join(f.root, 'evidence.db');
+    const reader = new SkillReadRepository(db);
+    reader.close();
+    const original = fs.readFileSync(db);
+    const args = [
+        '--panel-collection',
+        f.collection,
+        '--panel-state',
+        f.state,
+        '--panel-evidence-db',
+        db,
+    ];
+    const frames = [
+        { jsonrpc: '2.0', id: 1, method: 'initialize' },
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        {
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: {
+                name: 'skill_panel_evidence',
+                arguments: {
+                    skill: 'example-skill',
+                    base_sha256: f.inspect().package_sha256,
+                    ...query,
+                },
+            },
+        },
+        {
+            jsonrpc: '2.0',
+            id: 4,
+            method: 'tools/call',
+            params: { name: 'skill_read_record', arguments: {} },
+        },
+    ];
+    const cli = ['bin/index.mjs', 'mcp', 'serve'];
+    const plugin = ['src/transport/PluginMcpServer.ts', '--host', 'codex'];
+    const run = (argv) =>
+        spawnSync(process.execPath, argv, {
+            cwd: new URL('../../../', import.meta.url),
+            env: { ...process.env, HOME: f.root, USERPROFILE: f.root },
+            encoding: 'utf8',
+            timeout: 10000,
+            input: frames.map(JSON.stringify).join('\n') + '\n',
+        });
+    for (const launcher of [cli, plugin]) {
+        const result = run([...launcher, ...args]);
+        assert.equal(result.status, 0, result.stderr);
+        const replies = result.stdout.trim().split('\n').map(JSON.parse);
+        const descriptor = replies
+            .find((r) => r.id === 2)
+            .result.tools.find((tool) => tool.name === 'skill_panel_evidence');
+        assert.equal(descriptor.annotations.readOnlyHint, true);
+        assert.equal(replies.find((r) => r.id === 3).result.structuredContent.reads, 0);
+        assert.equal(
+            replies.find((r) => r.id === 4).result.structuredContent.error.code,
+            'unknown_tool',
+        );
+        assert.notEqual(run([...launcher, '--panel-evidence-db', db]).status, 0);
+    }
+    assert.notEqual(run([...cli, ...args, '--db', db]).status, 0);
+    assert.deepEqual(fs.readFileSync(db), original);
+});
 
 for (const globalEvolution of [false, true]) {
     test(
@@ -77,6 +146,10 @@ for (const globalEvolution of [false, true]) {
             );
             const tools = (await rpc('tools/list')).result.tools;
             assert.equal(tools.length, 10);
+            assert.equal(
+                (await call('skill_panel_evidence', {})).structuredContent.error.code,
+                'unknown_tool',
+            );
             assert.deepEqual(
                 tools.find((tool) => tool.name === 'skill_panel_reject')._meta.ui.visibility,
                 ['app'],

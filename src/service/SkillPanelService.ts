@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { basename } from 'node:path';
-import { closeSync, openSync, readSync } from 'node:fs';
-import { PluginDataRepository } from '../repository/PluginDataRepository.ts';
+import { createHash } from 'node:crypto';
 import { SkillEvidenceDatabaseRepository } from '../repository/SkillEvidenceDatabaseRepository.ts';
 import { SkillMemoryRepository } from '../repository/SkillMemoryRepository.ts';
 import { SkillMemoryValidator } from '../validator/SkillMemoryValidator.ts';
-import { createHash } from 'node:crypto';
 import { SkillPanelConfiguration } from '../config/SkillPanelConfiguration.ts';
 import { SkillPanelCatalogRepository } from '../repository/SkillPanelCatalogRepository.ts';
 import { SkillEvolutionRepository } from '../repository/SkillEvolutionRepository.ts';
@@ -38,7 +36,7 @@ export class SkillPanelService {
             const skills = discovery.skills;
             return {
                 mode: 'local-pilot',
-                ...(this.evidenceEnabled ? {evidence_enabled:true} : {}),
+                ...(this.evidenceEnabled ? { evidence_enabled: true } : {}),
                 collection: basename(this.configuration.collection),
                 skills: skills
                     .slice(offset, offset + limit)
@@ -93,31 +91,39 @@ export class SkillPanelService {
     }
 
     evidence(value: unknown) {
-        const {evidenceDatabase, collection, globalCollection} = this.configuration;
+        const { evidenceDatabase, collection, globalCollection, state } = this.configuration;
         if (!evidenceDatabase) throw new SkillOperationError('unknown_tool');
-        const data = this.validator.object(value,['skill','base_sha256','collection','from','until']);
-        const observed = this.inspect({skill:data.skill});
+        const data = this.validator.object(value, [
+            'skill',
+            'base_sha256',
+            'collection',
+            'from',
+            'until',
+        ]);
+        const observed = this.inspect({ skill: data.skill });
         if ((observed.package_sha256 ?? observed.sha256) !== this.validator.hash(data.base_sha256))
             throw new SkillOperationError('panel_conflict');
-        const query = new SkillMemoryValidator().query({
-            skill:observed.name, collection:data.collection,from:data.from,until:data.until,
-        }, 'summarize');
+        const query = new SkillMemoryValidator().query(
+            {
+                skill: observed.name,
+                collection: data.collection,
+                from: data.from,
+                until: data.until,
+            },
+            'summarize',
+        );
 
         let connection: SkillEvidenceDatabaseRepository | undefined;
         try {
-            const filename = new PluginDataRepository().verifyDatabase(evidenceDatabase,
-                globalCollection ? [collection,globalCollection] : [collection]);
-            // SQLite can create shared-memory sidecars even for a read-only WAL connection.
-            const fd = openSync(filename,'r');
-            try {
-                const versions = Buffer.alloc(2);
-                if (readSync(fd,versions,0,2,18)!==2 || versions[0]!==1 || versions[1]!==1)
-                    throw new SkillOperationError('storage_unavailable');
-            } finally {
-                closeSync(fd);
-            }
-            connection = new SkillEvidenceDatabaseRepository(filename,{readOnly:true});
-            return new SkillMemoryRepository(connection).panelSummary(query, observed.content_sha256);
+            connection = SkillEvidenceDatabaseRepository.openPanelSnapshot(
+                evidenceDatabase,
+                globalCollection ? [collection, globalCollection] : [collection],
+                state,
+            );
+            return new SkillMemoryRepository(connection).panelSummary(
+                query,
+                observed.content_sha256,
+            );
         } catch (error) {
             if (error instanceof SkillOperationError) throw error;
             throw new SkillOperationError('storage_unavailable');

@@ -16,8 +16,9 @@ export default class ServeMcpCommand extends Command {
 
     static flags = {
         'panel-evidence-db': Flags.string({
-            description: 'Optional existing absolute SQLite file for explicit read-only History queries.',
-            dependsOn: ['panel-collection','panel-state'],
+            description:
+                'Optional existing absolute SQLite file for explicit read-only History queries.',
+            dependsOn: ['panel-collection', 'panel-state'],
             exclusive: ['db'],
         }),
         'panel-global-collection': Flags.string({
