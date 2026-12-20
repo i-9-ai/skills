@@ -325,7 +325,8 @@ Remove the flag and restart or reprepare to disconnect.
    changes affect the approval hash independently of the content digest.
 
 Use a canonical absolute path to an existing, current rollback-journal SQLite
-file outside the selected roots, staging and state. Missing, linked, WAL-mode
+file outside the selected roots, package source, YAML dependency, staging
+and state. Missing, linked, WAL-mode
 or incompatible stores remain unavailable. The panel never upgrades a schema,
 creates a database, enables collection or opens evidence on startup. For a
 changed source, inspect again. For a query over 5,000 read rows across the

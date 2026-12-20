@@ -63,7 +63,9 @@ export class SkillPanelConfiguration {
             );
         };
         if (contains(collection, state) || contains(state, collection)) {
-            throw new Error('Panel state must be outside the selected collection.');
+            throw new Error(
+                'Keep panel state, evidence, source and output paths separate from each other and the selected collections.',
+            );
         }
     }
 }

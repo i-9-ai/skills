@@ -51,6 +51,38 @@ test('final relative path length is validated before the artifact writer is call
     }
 });
 
+test('evidence within the distributed package or a hoisted dependency fails before any artifact read', (t) => {
+    const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'i9-panel-source-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const configuration = new ProjectConfiguration({ root: join(root, 'package') });
+    const assets = join(configuration.skillsDirectory(), 'example-skill', 'assets');
+    const yaml = join(root, 'node_modules', 'yaml');
+    const alias = join(root, 'alias');
+    fs.mkdirSync(assets, { recursive: true });
+    fs.mkdirSync(yaml, { recursive: true });
+    fs.symlinkSync(assets, alias);
+    fs.writeFileSync(join(assets, 'private.db'), 'synthetic');
+    fs.writeFileSync(join(yaml, 'private.db'), 'synthetic');
+    let reads = 0;
+    const service = new PluginPreparationService({
+        read() {
+            reads++;
+            throw new Error('Unexpected read');
+        },
+    });
+    for (const dir of [assets, alias, yaml]) {
+        const config = new SkillPanelConfiguration(
+            join(root, 'skills'),
+            join(root, 'state'),
+            undefined,
+            false,
+            join(dir, 'private.db'),
+        );
+        assert.throws(() => service.derive(configuration, [], config), /Keep panel state/);
+    }
+    assert.equal(reads, 0);
+});
+
 test('panel output aliases into selected, state, global and external reference roots fail before derivation/emission', (t) => {
     const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'i9-panel-destination-')));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
