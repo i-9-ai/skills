@@ -1948,6 +1948,7 @@
                     this.activity = null;
                     this.currentReview = null;
                     this.currentDiff = null;
+                    this.decisionUnavailable = false;
                     this.el('review-outcome').textContent = 'Loading saved work';
                     this.el('result-summary').textContent = '';
                     this.el('result-coverage').textContent = '';
@@ -2241,6 +2242,17 @@
                 }
 
                 renderActivity(activity) {
+                    const openDecision = activity.proposals.find(item => item.proposal_id === this.proposal?.proposal_id);
+                    if (openDecision?.status === 'unavailable' && !this.pendingWrite && !this.unresolved && !this.uncertain) {
+                        this.proposal = null;
+                        this.rejectTarget = null;
+                        this.el('approval').checked = false;
+                        if (this.el('reject-dialog').open) this.el('reject-dialog').close();
+                        if (this.workspace === 'compare' && !this.editing) {
+                            this.setWorkspace('history');
+                            this.el('tab-history').focus();
+                        }
+                    }
                     if (this.proposal) this.renderCoverage(this.proposal);
                     this.el('activity-list').replaceChildren();
                     const labels = {
@@ -2329,6 +2341,7 @@
                         ? activity.proposals.find(item => item.proposal_id === linked)
                         : activity.proposals[0];
                     const unavailable = saved?.status === 'unavailable';
+                    this.decisionUnavailable = unavailable;
                     this.currentDiff = unavailable ? null : linked || activity.proposals[0]?.proposal_id || null;
                     const recorded = saved && (saved.write_intent || (saved.status && saved.status !== 'proposed'));
                     let heading = this.currentDiff ? 'Saved proposal available' : 'No review yet';
@@ -2857,6 +2870,7 @@
                     const proposal = this.proposal?.skill === this.selected.skill && !this.editing
                         ? this.proposal : null;
                     if (!proposal) {
+                        if (this.decisionUnavailable) return 'Decision unavailable · check History';
                         if (this.currentDiff) return 'Saved candidate · open its diff to inspect state';
                         if (this.currentReview?.result) return 'No candidate · nothing to approve';
                         return this.activity ? 'No candidate recorded' : 'Proposal state not inspected';
@@ -3093,6 +3107,9 @@
                         proposal_id: incoming.proposal_id,
                     });
                     await this.inspect(result.skill);
+                    if (this.activity?.proposals.some(item =>
+                        item.proposal_id === result.proposal_id && item.status === 'unavailable'
+                    )) throw new Error('Decision unavailable. Check History before retrying.');
                     if (this.selected.package_sha256 !== result.source_sha256) {
                         result = await this.call('skill_panel_proposal', {
                             proposal_id: result.proposal_id,
