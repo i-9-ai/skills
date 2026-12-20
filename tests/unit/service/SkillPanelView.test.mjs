@@ -1193,6 +1193,59 @@ test('failed history reads do not imply an empty history and the next identical 
     assert.match(panel.el('activity-note').textContent, /0 reviews/);
 });
 
+test('unchanged polling preserves report, focus targets and uncertain delivery while busy History never claims a refresh', async () => {
+    const panel = workflowView();
+    const activity = { requests: [], proposals: [panel.proposal] };
+    panel.call = async () => structuredClone(activity);
+    await Panel.prototype.loadActivity.call(panel);
+    const card = panel.el('activity-list').children[0];
+    panel.el('current-result-details').open = true;
+    panel.el('request-status').textContent = 'Message delivery is unconfirmed.';
+    await Panel.prototype.loadActivity.call(panel, false);
+    assert.equal(panel.el('activity-list').children[0], card);
+    assert.equal(panel.el('current-result-details').open, true);
+    assert.match(panel.el('request-status').textContent, /unconfirmed/);
+    panel.busy = true;
+    await panel.chooseWorkspace('history');
+    assert.doesNotMatch(panel.el('activity-note').textContent, /Refreshing/);
+    panel.busy = false;
+    panel.selected.package_sha256 = 'external-change';
+    await Panel.prototype.loadActivity.call(panel);
+    assert.match(panel.el('activity-list').textContent, /neither/);
+});
+
+test('reject dialog cancels, guards a replaced proposal and sends only one exact confirmation', async () => {
+    constructorElements.clear();
+    const panel = new Panel();
+    const fixture = view();
+    panel.selected = fixture.selected;
+    panel.renderProposal(fixture.proposal);
+    const calls = [];
+    panel.call = async (name, args) => {
+        calls.push([name, args]);
+        return { ...panel.proposal, status: 'rejected' };
+    };
+    const click = (id) => panel.el(id).listeners.click[0]();
+    panel.el('approval').checked = true;
+    click('reject');
+    assert.equal(panel.el('reject-dialog').open, true);
+    assert.equal(panel.el('approval').checked, false);
+    click('reject-cancel');
+    assert.equal(panel.el('reject-dialog').open, false);
+    await click('reject-confirm');
+    click('reject');
+    panel.renderProposal({ ...fixture.proposal, proposal_id: 'replacement' });
+    await click('reject-confirm');
+    assert.equal(calls.length, 0);
+    click('reject');
+    await click('reject-confirm');
+    await click('reject-confirm');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'skill_panel_reject');
+    assert.equal(calls[0][1].proposal_id, 'replacement');
+    assert.equal(calls[0][1].approved, true);
+});
+
 test('rejection needs its own confirmation and a lost reply only allows read-only reconciliation', async () => {
     const panel = workflowView();
     const proposal = panel.proposal;
@@ -1362,6 +1415,27 @@ test('ineligible globals show their read-only reason and never enable approval',
     assert.equal(panel.el('approval').disabled, true);
     assert.equal(panel.el('apply').disabled, true);
     assert.equal(panel.el('evolve').disabled, true);
+});
+
+test('a previously editable global keeps its comparison when reopened read only', async () => {
+    const panel = workflowView();
+    panel.selected = { ...panel.selected, source: 'global', read_only: true, package_sha256: null };
+    const proposal = panel.proposal;
+    panel.renderActivity({ requests: [], proposals: [proposal] });
+    assert.match(panel.el('activity-list').textContent, /Compare proposal/);
+    assert.equal(panel.el('view-diff').disabled, false);
+    panel.acceptIncoming = async ({ proposal_id }) => {
+        assert.equal(proposal_id, proposal.proposal_id);
+        panel.renderProposal(proposal);
+    };
+    await panel.openCurrentDiff();
+    assert.equal(panel.el('edit').disabled, true);
+    assert.equal(panel.el('reject').hidden, true);
+    assert.equal(panel.el('approval-choice').hidden, true);
+    assert.match(panel.el('write-feedback-detail').textContent, /read only/);
+    panel.renderProposal({ ...proposal, status: 'applied', source_state: 'candidate' });
+    assert.equal(panel.el('recover-prepare').hidden, true);
+    assert.equal(panel.el('apply').disabled, true);
 });
 
 test('global catalog badges distinguish editability without claiming a selected copy', () => {

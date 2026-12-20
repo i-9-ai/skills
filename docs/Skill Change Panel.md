@@ -434,8 +434,9 @@ inventing categories, quality scores or related-skill recommendations.
    hashes again before replacing the entrypoint. Editing the candidate or
    changing selection, leaving the comparison or refreshing its proposal clears
    UI consent. **Keep proposal** returns to the overview without applying; the
-   comparison remains selectable under **Review history and saved proposals** after reopening
-   the panel, and the server retains its ID and artifacts.
+   comparison remains selectable under **History** after reopening the panel.
+   If global writes are later disabled, retained comparisons for accessible
+   global packages remain readable. Editing and all decisions are disabled.
    A status beside the approval controls shows the operation in progress and its
    observed outcome. After a confirmed application, the disabled button reads
    **Applied**, the approval checkbox is hidden and **Back to skill** returns to

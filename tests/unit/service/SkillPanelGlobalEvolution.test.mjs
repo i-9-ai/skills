@@ -232,6 +232,7 @@ test('disabling global write preserves retained diffs and requests but blocks ap
     assert.equal(disabled.proposal({ proposal_id: proposal.proposal_id }).after, f.after);
     assert.equal(disabled.request({ request_id: request.request_id }).request.read_only, false);
     assert.throws(() => disabled.apply(f.approval(proposal)), { code: 'invalid_input' });
+    assert.throws(() => disabled.reject(f.approval(proposal, 'reject')), { code: 'invalid_input' });
     f.service.apply(f.approval(proposal));
     assert.throws(() => disabled.recover(f.approval(proposal, 'recover')), {
         code: 'invalid_input',
