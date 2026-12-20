@@ -52,6 +52,8 @@ export class PluginPreparationService {
         exclusions: { name: string; reason: string }[] = [],
         panel?: SkillPanelConfiguration,
     ) {
+        if (panel?.evidenceDatabase)
+            new PluginPanelRuntimeRepository().assertEvidenceOutsideBundle(configuration, panel);
         const source = this.repository.read(configuration);
         new PluginListingValidator().validate(source.listing);
         if (

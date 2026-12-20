@@ -44,26 +44,45 @@ export class PluginPanelRuntimeRepository {
         }
     }
 
+    private physical(path: string): string {
+        const suffix: string[] = [];
+        let candidate = resolve(path);
+        for (let depth = 0; depth < 32; depth++) {
+            try {
+                return join(realpathSync.native(candidate), ...suffix);
+            } catch (error: any) {
+                if (error.code !== 'ENOENT') throw error;
+            }
+            suffix.unshift(basename(candidate));
+            const parent = dirname(candidate);
+            if (parent === candidate) break;
+            candidate = parent;
+        }
+        throw new Error('Panel staging boundary cannot be resolved.');
+    }
+
+    assertEvidenceOutsideBundle(
+        configuration: ProjectConfiguration,
+        panel: SkillPanelConfiguration,
+    ) {
+        const file = panel.evidenceDatabase;
+        if (!file) return;
+        const source = configuration.root();
+        const actual = this.physical(file);
+        const root = this.physical(source);
+        panel.assertSeparate(file, source);
+        panel.assertSeparate(actual, root);
+        // npm may hoist the retained YAML dependency outside the installed package.
+        panel.assertSeparate(actual, this.physical(this.dependency(root)));
+        const info = lstatSync(file, { throwIfNoEntry: false });
+        if (info && (!info.isFile() || info.nlink !== 1 || actual !== file))
+            throw new Error('Select a separate ordinary evidence file.');
+    }
+
     /** Validate lexical and physical roots before reading/staging and again before emission. */
     assertDestination(panel: SkillPanelConfiguration, output: string): void {
         const selected = resolve(output);
-        const physical = (path: string): string => {
-            const suffix: string[] = [];
-            let candidate = resolve(path);
-            for (let depth = 0; depth < 32; depth++) {
-                try {
-                    return join(realpathSync.native(candidate), ...suffix);
-                } catch (error: any) {
-                    if (error.code !== 'ENOENT') throw error;
-                }
-                suffix.unshift(basename(candidate));
-                const parent = dirname(candidate);
-                if (parent === candidate) break;
-                candidate = parent;
-            }
-            throw new Error('Panel staging boundary cannot be resolved.');
-        };
-        const destination = physical(selected);
+        const destination = this.physical(selected);
         for (const path of [
             panel.collection,
             panel.state,
@@ -71,7 +90,7 @@ export class PluginPanelRuntimeRepository {
             ...(panel.evidenceDatabase ? [panel.evidenceDatabase] : []),
         ]) {
             panel.assertSeparate(path, selected);
-            panel.assertSeparate(physical(path), destination);
+            panel.assertSeparate(this.physical(path), destination);
         }
         // Include external package-reference targets and reject incomplete coverage.
         new SkillPanelCatalogRepository(panel).assertWritableTargets(panel.collection, destination);

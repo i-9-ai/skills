@@ -22,6 +22,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { COMMANDS } from '../../src/index.ts';
+import { SkillReadRepository } from '../../src/repository/SkillReadRepository.ts';
 import { treeBytes } from '../unit/fixture/SkillBumpFixture.mjs';
 import { fixture as nativePilotFixture } from '../helpers/NativePilotFixture.mjs';
 import { skillPanelFixture } from '../unit/fixture/SkillPanelFixture.mjs';
@@ -914,6 +915,20 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
     const panelOutput = join(panelParent, 'i9-skills');
     const retainedPanel = join(root, 'relocated panel');
     const panelEvidence = join(root, 'panel-evidence.db');
+    const evidence = new SkillReadRepository(panelEvidence);
+    try {
+        evidence.record({
+            collection: 'fixture',
+            skill: 'example-skill',
+            revision: 'unknown',
+            session: 'test',
+            event_id: 'test',
+            occurred_at: '2026-10-01T12:00:00.000Z',
+        });
+    } finally {
+        evidence.close();
+    }
+    const beforeQuery = readFileSync(panelEvidence);
     const preparedPanel = JSON.parse(
         run(
             process.execPath,
@@ -965,7 +980,27 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
             env: environment,
             encoding: 'utf8',
             timeout: 10000,
-            input: panelFrames.map(JSON.stringify).join('\n') + '\n',
+            input:
+                [
+                    ...panelFrames,
+                    {
+                        jsonrpc: '2.0',
+                        id: 6,
+                        method: 'tools/call',
+                        params: {
+                            name: 'skill_panel_evidence',
+                            arguments: {
+                                skill: 'example-skill',
+                                base_sha256: panel.inspect().package_sha256,
+                                collection: 'fixture',
+                                from: '2026-10-01T00:00:00.000Z',
+                                until: '2026-10-02T00:00:00.000Z',
+                            },
+                        },
+                    },
+                ]
+                    .map(JSON.stringify)
+                    .join('\n') + '\n',
         });
         assert.equal(response.status, 0, response.stderr);
         const replies = response.stdout.trim().split('\n').map(JSON.parse);
@@ -979,7 +1014,8 @@ test('clean source prepares an allowlisted artifact that runs from node_modules 
             replies.find((reply) => reply.id === 5).result.structuredContent.evidence_enabled,
             true,
         );
-        assert.equal(existsSync(panelEvidence), false);
+        assert.equal(replies.find((reply) => reply.id === 6).result.structuredContent.reads, 1);
+        assert.deepEqual(readFileSync(panelEvidence), beforeQuery);
         assert.deepEqual(
             panelTools.find((tool) => tool.name === 'skill_panel_reject')._meta.ui.visibility,
             ['app'],
