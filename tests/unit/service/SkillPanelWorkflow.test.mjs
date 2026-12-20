@@ -234,13 +234,13 @@ test('failed request receipt writes preserve completed reviews, comparisons and 
     f.service.complete(finish(otherRequest));
     const history = f.service.activity({ skill: request.skill });
     const otherHistory = f.service.activity({ skill: otherRequest.skill });
-    const write = fs.writeFileSync;
-    const failure = t.mock.method(fs, 'writeFileSync', (path, ...args) => {
+    const rename = fs.renameSync;
+    const failure = t.mock.method(fs, 'renameSync', (temporary, path) => {
         if (String(path).startsWith(f.state) && String(path).endsWith('/request.json'))
             throw Object.assign(new Error('Synthetic request receipt failure.'), {
                 code: 'ENOSPC',
             });
-        return write(path, ...args);
+        return rename(temporary, path);
     });
     try {
         assert.throws(() => start(f), { code: 'panel_storage_unavailable' });

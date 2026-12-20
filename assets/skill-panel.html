@@ -2261,7 +2261,9 @@
                         card.className = 'workflow-card saved-work';
                         const title = document.createElement('h4');
                         const linked = activity.proposals.find(item => item.proposal_id === request.result?.proposal_id);
-                        title.textContent = linked?.status && linked.status !== 'proposed'
+                        title.textContent = linked?.status === 'unavailable'
+                            ? 'Review with unavailable decision'
+                            : linked?.status && linked.status !== 'proposed'
                             ? 'Review with saved decision'
                             : request.result
                             ? labels[request.result.outcome]
@@ -2326,7 +2328,8 @@
                     const saved = linked
                         ? activity.proposals.find(item => item.proposal_id === linked)
                         : activity.proposals[0];
-                    this.currentDiff = linked || activity.proposals[0]?.proposal_id || null;
+                    const unavailable = saved?.status === 'unavailable';
+                    this.currentDiff = unavailable ? null : linked || activity.proposals[0]?.proposal_id || null;
                     const recorded = saved && (saved.write_intent || (saved.status && saved.status !== 'proposed'));
                     let heading = this.currentDiff ? 'Saved proposal available' : 'No review yet';
                     if (latest) heading = latest.result
@@ -2334,7 +2337,7 @@
                         : 'Awaiting recorded result';
                     if (recorded && (!latest || linked))
                         heading = this.decisionLabel(saved) + ' · saved decision';
-                    this.el('review-outcome').textContent = heading;
+                    this.el('review-outcome').textContent = unavailable && (!latest || linked) ? 'Decision unavailable' : heading;
                     const currentHash = this.selected.package_sha256 || this.selected.sha256;
                     this.el('request-status').textContent = latest
                         ? (latest.result
@@ -2360,7 +2363,9 @@
                             ? 'View proposed diff'
                             : 'Open saved diff'
                         : 'View diff';
-                    this.el('diff-status').textContent = recorded && this.currentDiff
+                    this.el('diff-status').textContent = unavailable
+                        ? 'Cannot verify this proposal’s decision. Open History to inspect other saved work.'
+                        : recorded && this.currentDiff
                         ? (latest && !linked ? 'Separate saved proposal · ' : '') +
                             this.decisionLabel(saved) + ' · open the saved diff to verify the current source.'
                         : this.diffExplanation(latest, linked);
@@ -2393,6 +2398,7 @@
                 }
 
                 decisionLabel(proposal) {
+                    if (proposal.status === 'unavailable') return 'Decision unavailable';
                     if (proposal.write_intent) return 'Unconfirmed ' + proposal.write_intent + ' · inspect first';
                     return { applied: 'Applied', recovered: 'Recovered', rejected: 'Rejected', proposed: 'Proposed' }[proposal.status] || 'Inspect decision';
                 }
@@ -2409,6 +2415,12 @@
                             proposal.base_sha256.slice(0, 10) + ' → ' +
                             proposal.candidate_sha256.slice(0, 10) + ' · ' + match;
                         card.append(pair);
+                    }
+                    if (proposal?.status === 'unavailable') {
+                        const warning = document.createElement('small');
+                        warning.textContent = 'Preserve the receipt and snapshots. Check the local store before retrying. Other proposals remain available.';
+                        card.append(warning);
+                        return;
                     }
                     const button = document.createElement('button');
                     button.type = 'button';
