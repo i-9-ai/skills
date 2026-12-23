@@ -148,6 +148,7 @@ function regularBytes(filename, label, limit, { required = true } = {}) {
 function parseScalar(source, label) {
   let value = source.trim();
   requireCondition(value.length > 0, `${label} is empty`);
+  value = value.replace(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/u, '$1');
   if (value.startsWith('"')) {
     let parsed;
     try { parsed = JSON.parse(value); } catch { throw new CatalogError(`${label} has invalid quoting`); }
