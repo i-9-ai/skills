@@ -147,6 +147,19 @@ export class SkillPanelToolConfiguration {
             annotations: { readOnlyHint: true, openWorldHint: false },
         },
         {
+            name: 'skill_panel_reject',
+            description:
+                'Record the operator’s explicit rejection of this exact pending proposal. Retains both versions and prevents later application. No skill file changes.',
+            inputSchema: approval('reject'),
+            annotations: {
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: true,
+                openWorldHint: false,
+            },
+            _meta: { ui: { visibility: ['app'] } },
+        },
+        {
             name: 'skill_panel_apply',
             description:
                 'Apply only after explicit UI approval of the exact reviewed proposal; reject stale source, failed checks or modified retained bytes. The trusted host owns human consent.',

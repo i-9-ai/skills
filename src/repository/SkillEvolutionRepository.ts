@@ -261,22 +261,15 @@ export class SkillEvolutionRepository {
                     .filter((id) => this.hasCommittedRecord(state, `${id}/proposal.json`))
                     .filter((id) => this.recordHasSkill(state, `${id}/proposal.json`, skill))
                     .map((id) => this.readProposalReceipt(state, collection, this.validator.id(id)))
-                    .map(
-                        ({
-                            proposal_id,
-                            base_sha256,
-                            candidate_sha256,
-                            rationale,
-                            created_at,
-                        }) => ({
-                            proposal_id,
-                            base_sha256,
-                            candidate_sha256,
-                            rationale,
-                            created_at,
-                            verification: 'inspect_before_deciding',
-                        }),
-                    )
+                    .map((proposal) => ({
+                        proposal_id: proposal.proposal_id,
+                        base_sha256: proposal.base_sha256,
+                        candidate_sha256: proposal.candidate_sha256,
+                        rationale: proposal.rationale,
+                        created_at: proposal.created_at,
+                        ...this.listedDecision(state, proposal),
+                        verification: 'inspect_before_deciding',
+                    }))
                     .sort((a, b) => b.created_at.localeCompare(a.created_at));
                 return { skill, requests, proposals };
             },
@@ -385,12 +378,29 @@ export class SkillEvolutionRepository {
             this.conflict();
     }
 
+    reject(approval: PanelApproval) {
+        return this.withState(true, (state, collection) => {
+            const proposal = this.readProposal(state, collection, approval.proposal_id);
+            this.assertApproval(proposal, approval, 'reject');
+            if (proposal.status === 'rejected') return { ...proposal, changed: false };
+            if (
+                proposal.status !== 'proposed' ||
+                proposal.write_intent ||
+                proposal.source_state !== 'original'
+            )
+                this.conflict();
+            this.targetForProposal(proposal, true);
+            this.recordOutcome(state, proposal, 'rejected');
+            return { ...proposal, status: 'rejected', changed: false };
+        });
+    }
+
     apply(approval: PanelApproval) {
         return this.withState(true, (state, collection) => {
             const proposal = this.readProposal(state, collection, approval.proposal_id);
             this.assertApproval(proposal, approval, 'apply');
             this.targetForProposal(proposal, true);
-            if (proposal.status === 'recovered') this.conflict();
+            if (proposal.status === 'recovered' || proposal.status === 'rejected') this.conflict();
             const current = this.inspect(proposal.skill);
             if (proposal.status === 'applied') {
                 if (current.package_sha256 !== proposal.candidate_sha256) this.conflict();
@@ -426,6 +436,7 @@ export class SkillEvolutionRepository {
         return this.withState(true, (state, collection) => {
             const proposal = this.readProposal(state, collection, approval.proposal_id);
             this.assertApproval(proposal, approval, 'recover');
+            if (proposal.status === 'rejected') this.conflict();
             this.targetForProposal(proposal, true);
             const current = this.inspect(proposal.skill);
             if (proposal.status === 'recovered') {
@@ -463,7 +474,7 @@ export class SkillEvolutionRepository {
     private assertApproval(
         proposal: PanelProposal,
         approval: PanelApproval,
-        action: 'apply' | 'recover',
+        action: PanelApproval['action'],
     ) {
         if (
             approval.action !== action ||
@@ -600,10 +611,7 @@ export class SkillEvolutionRepository {
             this.conflict();
         const validation = this.validateCandidate(join(state.path, id, 'candidate', name));
         if (JSON.stringify(validation) !== JSON.stringify(receipt.validation)) this.conflict();
-        const recovered = this.hasRecord(state, `${id}/recovered.json`, receipt, 'recovered');
-        const applied = this.hasRecord(state, `${id}/applied.json`, receipt, 'applied');
-        const recovering = this.hasRecord(state, `${id}/recovering.json`, receipt, 'recovering');
-        const applying = this.hasRecord(state, `${id}/applying.json`, receipt, 'applying');
+        const decision = this.decision(state, receipt);
         const source = this.inspect(receipt.skill);
         return {
             ...receipt,
@@ -611,7 +619,7 @@ export class SkillEvolutionRepository {
             after: candidate.text,
             resources: original.resources,
             resource_omitted: original.resource_omitted,
-            status: recovered ? 'recovered' : applied ? 'applied' : 'proposed',
+            ...decision,
             source_sha256: source.package_sha256,
             source_state:
                 source.package_sha256 === receipt.base_sha256
@@ -619,8 +627,41 @@ export class SkillEvolutionRepository {
                     : source.package_sha256 === receipt.candidate_sha256
                       ? 'candidate'
                       : 'changed',
+        };
+    }
+
+    private listedDecision(state: SafeRoot, receipt: PanelProposal) {
+        try {
+            return this.decision(state, receipt);
+        } catch {
+            // Only the list tolerates a broken decision. Opening and all mutations fail closed.
+            return { status: 'unavailable', write_intent: null };
+        }
+    }
+
+    private decision(state: SafeRoot, receipt: PanelProposal) {
+        const recorded = (action: string) =>
+            this.hasRecord(state, `${receipt.proposal_id}/${action}.json`, receipt, action);
+        const rejected = recorded('rejected');
+        const recovered = recorded('recovered');
+        const applied = recorded('applied');
+        const recovering = recorded('recovering');
+        const applying = recorded('applying');
+        if (rejected && (applying || applied || recovering || recovered)) this.conflict();
+        return {
+            status: rejected
+                ? 'rejected'
+                : recovered
+                  ? 'recovered'
+                  : applied
+                    ? 'applied'
+                    : 'proposed',
             write_intent:
-                recovering && !recovered ? 'recover' : applying && !applied ? 'apply' : null,
+                recovering && !recovered
+                    ? 'recover'
+                    : applying && !applied && !recovered
+                      ? 'apply'
+                      : null,
         };
     }
 
@@ -669,11 +710,28 @@ export class SkillEvolutionRepository {
         const target = state.inspect(filename, { allowMissingLeaf: true });
         if (target.info !== null) this.conflict();
         state.verifySnapshot(target, { includeLeaf: false });
-        fs.writeFileSync(
-            target.absolute,
-            JSON.stringify({ payload, sha256: hash(JSON.stringify(payload)) }) + '\n',
-            { flag: 'wx', mode: 0o600 },
-        );
+        // The store lock serializes writers. Publish only a complete, flushed receipt.
+        const temporary = join(dirname(target.absolute), `.receipt-${randomUUID()}.tmp`);
+        const fd = fs.openSync(temporary, 'wx', 0o600);
+        const opened = fs.fstatSync(fd);
+        let published = false;
+        try {
+            fs.writeFileSync(
+                fd,
+                JSON.stringify({ payload, sha256: hash(JSON.stringify(payload)) }) + '\n',
+            );
+            fs.fsyncSync(fd);
+            state.verifySnapshot(target, { includeLeaf: false });
+            const staged = fs.lstatSync(temporary);
+            if (staged.dev !== opened.dev || staged.ino !== opened.ino || staged.nlink !== 1)
+                this.conflict();
+            if (state.inspect(filename, { allowMissingLeaf: true }).info !== null) this.conflict();
+            fs.renameSync(temporary, target.absolute);
+            published = true;
+        } finally {
+            fs.closeSync(fd);
+            if (!published) this.cleanTemporary(temporary, opened);
+        }
     }
 
     private withState<T>(
@@ -823,21 +881,23 @@ export class SkillEvolutionRepository {
             temporary = undefined;
         } finally {
             if (descriptor !== undefined) fs.closeSync(descriptor);
-            if (temporary && identity) {
-                try {
-                    const current = fs.lstatSync(temporary);
-                    if (
-                        current.dev === identity.dev &&
-                        current.ino === identity.ino &&
-                        !current.isSymbolicLink()
-                    )
-                        fs.unlinkSync(temporary);
-                } catch {
-                    /* Never clean an unknown file. */
-                }
-            }
+            if (temporary && identity) this.cleanTemporary(temporary, identity);
             root?.close();
             collection.close();
+        }
+    }
+
+    private cleanTemporary(temporary: string, identity: fs.Stats) {
+        try {
+            const current = fs.lstatSync(temporary);
+            if (
+                current.dev === identity.dev &&
+                current.ino === identity.ino &&
+                !current.isSymbolicLink()
+            )
+                fs.unlinkSync(temporary);
+        } catch {
+            /* Never clean an unknown file. */
         }
     }
 

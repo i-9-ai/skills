@@ -122,6 +122,8 @@ test('opening workflow history is read only and a completed no-change review sur
     assert.equal(request.base_sha256, f.inspect().package_sha256);
     assert.match(instructions, /skill_panel_complete/);
     assert.match(instructions, /Never call apply or recover/);
+    assert.match(instructions, /Compare baseline and candidate on the same cases/);
+    assert.match(instructions, /never reject on behalf of the user/);
     assert.equal(f.service.activity({ skill: request.skill }).requests[0].result, null);
     assert.deepEqual(f.service.request({ request_id: request.request_id }).request, request);
     assert.equal(f.service.activity({ skill: request.skill }).requests.length, 1);
@@ -232,13 +234,13 @@ test('failed request receipt writes preserve completed reviews, comparisons and 
     f.service.complete(finish(otherRequest));
     const history = f.service.activity({ skill: request.skill });
     const otherHistory = f.service.activity({ skill: otherRequest.skill });
-    const write = fs.writeFileSync;
-    const failure = t.mock.method(fs, 'writeFileSync', (path, ...args) => {
+    const rename = fs.renameSync;
+    const failure = t.mock.method(fs, 'renameSync', (temporary, path) => {
         if (String(path).startsWith(f.state) && String(path).endsWith('/request.json'))
             throw Object.assign(new Error('Synthetic request receipt failure.'), {
                 code: 'ENOSPC',
             });
-        return write(path, ...args);
+        return rename(temporary, path);
     });
     try {
         assert.throws(() => start(f), { code: 'panel_storage_unavailable' });

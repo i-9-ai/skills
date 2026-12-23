@@ -76,7 +76,7 @@ export const messages = {
             emphasis: 'Approve the change.',
             badge: 'Local dashboard pilot',
             description:
-                'A working library for selected and global skills, with the evidence beside the decision.',
+                'Filter selected and global skills by source. Open History to compare revisions and see which proposals you applied, rejected or restored.',
             steps: [
                 {
                     title: 'Read the whole package',
@@ -239,7 +239,7 @@ export const messages = {
             emphasis: 'Aprove a mudança.',
             badge: 'Piloto de painel local',
             description:
-                'Uma biblioteca de trabalho para skills selecionadas e globais, com as evidências ao lado da decisão.',
+                'Filtre as skills selecionadas e globais por origem. Abra o histórico para comparar versões e ver quais propostas você aplicou, recusou ou reverteu.',
             steps: [
                 {
                     title: 'Leia o pacote inteiro',
@@ -405,7 +405,7 @@ export const messages = {
             emphasis: 'Apruebe el cambio.',
             badge: 'Piloto de panel local',
             description:
-                'Una biblioteca de trabajo para skills seleccionadas y globales, con las evidencias junto a la decisión.',
+                'Filtre las skills seleccionadas y globales por origen. Abra el historial para comparar versiones y ver qué propuestas aplicó, rechazó o revirtió.',
             steps: [
                 {
                     title: 'Lea el paquete completo',

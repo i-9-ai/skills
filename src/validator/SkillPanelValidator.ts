@@ -3,7 +3,7 @@ import { SkillOperationError } from './SkillOperationError.ts';
 
 export const PANEL_TEXT_BYTES = 32_768;
 export type PanelApproval = {
-    action: 'apply' | 'recover';
+    action: 'apply' | 'recover' | 'reject';
     proposal_id: string;
     base_sha256: string;
     candidate_sha256: string;
@@ -163,10 +163,13 @@ export class SkillPanelValidator {
             'candidate_sha256',
             'approved',
         ]);
-        if (data.approved !== true || !['apply', 'recover'].includes(data.action as string))
+        if (
+            data.approved !== true ||
+            !['apply', 'recover', 'reject'].includes(data.action as string)
+        )
             this.invalid();
         return {
-            action: data.action as 'apply' | 'recover',
+            action: data.action as PanelApproval['action'],
             proposal_id: this.id(data.proposal_id),
             base_sha256: this.hash(data.base_sha256),
             candidate_sha256: this.hash(data.candidate_sha256),

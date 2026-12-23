@@ -215,6 +215,7 @@ export class SkillMcpTransport {
                               skill_panel_activity: (value: unknown) =>
                                   store.panel!.activity(value),
                               skill_panel_apply: (value: unknown) => store.panel!.apply(value),
+                              skill_panel_reject: (value: unknown) => store.panel!.reject(value),
                               skill_panel_recover: (value: unknown) => store.panel!.recover(value),
                           }
                         : {}),
