@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -46,11 +46,49 @@ function retainedLauncher(root) {
         'dist',
         '.agents/skills',
         'skills-catalog.json',
-        'node_modules',
     ]) {
         const source = join(repositoryRoot, relative);
         if (existsSync(source)) cpSync(source, join(retained, relative), { recursive: true });
     }
+    const userConfig = join(root, 'npmrc');
+    const globalConfig = join(root, 'global-npmrc');
+    writeFileSync(userConfig, '');
+    writeFileSync(globalConfig, '');
+    const npmEntry = process.env.npm_execpath;
+    const npmArgs = ['ls', '--omit=dev', '--all', '--parseable'];
+    const dependencies = spawnSync(
+        npmEntry ? process.execPath : 'npm',
+        npmEntry ? [npmEntry, ...npmArgs] : npmArgs,
+        {
+            cwd: repositoryRoot,
+            env: {
+                ...process.env,
+                HOME: root,
+                USERPROFILE: root,
+                npm_config_userconfig: userConfig,
+                npm_config_globalconfig: globalConfig,
+                npm_config_update_notifier: 'false',
+                npm_config_audit: 'false',
+                npm_config_fund: 'false',
+            },
+            encoding: 'utf8',
+            timeout: 15000,
+        },
+    );
+    assert.equal(dependencies.status, 0, dependencies.stderr);
+    const modules = join(repositoryRoot, 'node_modules');
+    for (const source of new Set(dependencies.stdout.trim().split('\n').slice(1))) {
+        const path = relative(modules, source);
+        assert.ok(path && path !== '..' && !path.startsWith('..' + sep));
+        const target = join(retained, 'node_modules', path);
+        mkdirSync(dirname(target), { recursive: true });
+        cpSync(source, target, { recursive: true });
+    }
+    assert.equal(
+        existsSync(join(retained, 'node_modules/typescript')),
+        false,
+        'The development compiler is not part of the retained runtime.',
+    );
     const seal = (directory) => {
         for (const name of readdirSync(directory)) {
             const selected = join(directory, name);
