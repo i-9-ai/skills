@@ -2,7 +2,9 @@
 
 `npm run build` invokes `build.mjs` with Node.js 24+ and explicitly installed
 locked development dependencies. The script resolves the repository relative
-to its own location, type-checks source using the installed TypeScript compiler,
+to its own location and locates `tsc` through TypeScript's exported package
+manifest and declared binary, without relying on an exported compiler subpath.
+The project explicitly includes Node types. It type-checks source using that compiler,
 clears only its generated `dist/`, compiles the distribution and appends its
 source receipt using the existing compiled runner. That runner also records a
 bounded panel build inventory over compiled modules, bundled helpers, catalog,

@@ -19,7 +19,9 @@ test('clean compiled consumer uses only dist JavaScript for fixed worker and com
     const source = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
     const consumer = realpathSync(mkdtempSync(join(tmpdir(), 'i9-native-compiled-fixture-')));
     t.after(() => rmSync(consumer, { recursive: true, force: true }));
-    const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+    const require = createRequire(import.meta.url);
+    const compilerManifest = require.resolve('typescript/package.json');
+    const compiler = join(dirname(compilerManifest), require(compilerManifest).bin.tsc);
     mkdirSync(join(consumer, 'dist'));
     writeFileSync(join(consumer, 'package.json'), '{"type":"module","private":true}\n');
     execFileSync(
@@ -31,7 +33,7 @@ test('clean compiled consumer uses only dist JavaScript for fixed worker and com
             '--outDir',
             join(consumer, 'dist'),
             '--typeRoots',
-            join(dirname(dirname(dirname(compiler))), '@types'),
+            join(dirname(dirname(compilerManifest)), '@types'),
         ],
         {
             cwd: source,
