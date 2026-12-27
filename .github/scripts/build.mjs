@@ -2,12 +2,13 @@
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
-const compiler = require.resolve('typescript/bin/tsc');
+const compilerManifest = require.resolve('typescript/package.json');
+const compiler = join(dirname(compilerManifest), require(compilerManifest).bin.tsc);
 const options = { cwd: root, stdio: 'inherit' };
 
 execFileSync(process.execPath, [compiler, '--noEmit'], options);
