@@ -183,7 +183,10 @@ export class SkillMcpTransport {
         let buffer = Buffer.alloc(0);
         const serverInfo = this.serverInfo;
         const advertisedTools = store.panel
-            ? SkillPanelToolConfiguration.tools.map((tool) =>
+            ? [
+                  ...SkillPanelToolConfiguration.tools,
+                  ...(store.panel.evidenceEnabled ? [SkillPanelToolConfiguration.evidence] : []),
+              ].map((tool) =>
                   tool.name === 'skill_panel_open'
                       ? { ...tool, icons: store.panel!.icons() }
                       : tool,
@@ -195,16 +198,15 @@ export class SkillMcpTransport {
             const args = params?.arguments === undefined ? {} : params.arguments;
 
             try {
-                if (
-                    store.panel &&
-                    !SkillPanelToolConfiguration.tools.some((tool) => tool.name === name)
-                ) {
+                if (store.panel && !advertisedTools.some((tool) => tool.name === name)) {
                     throw new SkillOperationError('unknown_tool');
                 }
                 const handlers: Record<string, (input: unknown) => unknown> = {
                     ...(store.panel
                         ? {
                               skill_panel_open: (value: unknown) => store.panel!.open(value),
+                              skill_panel_evidence: (value: unknown) =>
+                                  store.panel!.evidence(value),
                               skill_panel_inspect: (value: unknown) => store.panel!.inspect(value),
                               skill_panel_propose: (value: unknown) => store.panel!.propose(value),
                               skill_panel_proposal: (value: unknown) =>

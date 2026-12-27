@@ -8,6 +8,12 @@ Neither initialization nor inspection creates state. Local structural checks
 remain distinct from official validation and behavioral evaluation. Existing
 plugin manifests and the public skills-only submission do not enable the pilot.
 
+Add `--panel-evidence-db /absolute/data/skills-usage.db` last to expose
+read-only `skill_panel_evidence` in History. Both panel paths are required.
+Keep it separate from `--db`. No evidence file is opened until a lookup.
+The server returns counts for one label, skill and period. Package content
+matches qualify receipts separately. A lookup never authorizes a change.
+
 Add `--panel-global-collection /absolute/global/skills` to include a live read-only
 global catalog alongside those selected editable packages. The same flag is
 supported by the dependency-free plugin entrypoint. Names at different package
