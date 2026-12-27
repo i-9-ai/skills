@@ -12,7 +12,7 @@ test('availability runs after official publication with action-derived exact ver
     const workflow = parse(readFileSync(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8'));
     const publish = workflow.jobs.publish;
     const action = publish.steps.find((step) => step.id === 'publish');
-    assert.equal(action.uses, 'changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51');
+    assert.equal(action.uses, 'changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a');
     assert.deepEqual(action.with, {
         'pack-dir-artifact-id': '${{ needs.pack.outputs.pack-dir-artifact-id }}',
         'create-github-releases': true,
