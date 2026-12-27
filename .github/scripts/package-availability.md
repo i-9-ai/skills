@@ -9,7 +9,7 @@ The release workflow runs the `availability` job after the official Changesets
 publish job reports `published: true`. Its **Verify public npm metadata and tarball
 availability** step passes `published-packages` as `PUBLISHED_PACKAGES`. These
 outputs are documented by the pinned official
-[publish action definition](https://github.com/changesets/action/blob/ae32849d5ba541f9ae29e40e22a623bc13562f51/publish/action.yml).
+[publish action definition](https://github.com/changesets/action/blob/8e7ff653316c02f4d48119ea3c54515d9625d65a/publish/action.yml).
 The array must contain exactly the name and version in the reviewed checkout's
 `package.json`. The probe never substitutes `latest` or another dist-tag.
 
