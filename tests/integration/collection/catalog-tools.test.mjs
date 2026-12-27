@@ -163,3 +163,21 @@ test('copied skills-catalog package runs without sibling packages', (t) => {
     assert.equal(JSON.parse(result.stdout).catalog, path.join(fs.realpathSync.native(root), 'skills-catalog.json'));
     assert.equal(fs.existsSync(path.join(installation, 'skill-authoring')), false);
 });
+
+test('catalog sync and check ignore comments only after a closed quoted scalar', (t) => {
+    const root = fixture(t);
+    const directory = path.join(root, 'skills', 'alpha');
+    const options = { layout: 'global' };
+    const text = 'Use "alpha" for a # tag and a user\'s request.';
+    for (const quoted of [JSON.stringify(text), "'" + text.replaceAll("'", "''") + "'"]) {
+        skill(directory, 'alpha', quoted + ' # explanation');
+        syncCatalog(root, options);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'skills-catalog.json'))).skills[0].description, text);
+        assert.equal(checkCatalog(root, options).changed, false);
+        for (const malformed of [quoted.slice(0, -1) + ' # missing quote', quoted + '# no separator']) {
+            skill(directory, 'alpha', malformed);
+            assert.throws(() => syncCatalog(root, options), /invalid quoting/);
+            assert.throws(() => checkCatalog(root, options), /invalid quoting/);
+        }
+    }
+});
