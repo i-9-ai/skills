@@ -12,6 +12,7 @@ import {
     realpathSync,
     rmSync,
     symlinkSync,
+    truncateSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -195,6 +196,16 @@ test('shared-writable import assets are refused', (t) => {
     chmodSync(join(root, 'src/observer.ts'), 0o666);
     assert.throws(() => service.enable(input), /read-only/);
     assert.equal(existsSync(input.file), false);
+});
+
+test('runtime assets above 16 MiB remain refused before settings writes', (t) => {
+    const { root, input, service } = fixture(t);
+    changeRetainedRuntime(root, () => {
+        truncateSync(join(root, 'src/observer.ts'), 16 * 1024 * 1024 + 1);
+    });
+    assert.throws(() => service.enable(input), /read-only regular toolkit assets/);
+    for (const file of [input.file, input.file + '.i9-skills.json', input.database])
+        assert.equal(existsSync(file), false);
 });
 
 test('owner-writable retained runtime roots are refused before settings writes', (t) => {
