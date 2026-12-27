@@ -60,7 +60,9 @@ interface is changed by this repository maintenance workflow.
 
 The [release workflow](https://github.com/i-9-ai/skills/blob/main/.github/workflows/release.yml)
 runs on pushes to `main`. Official Changesets actions select versioning,
-publication or no work. They are pinned to `v2.1.2`; the CLI is pinned to `3.2.0`.
+publication or no work. The workflow pins each action by commit SHA.
+For the exact `@changesets/cli` version, see `devDependencies` in
+[package.json](https://github.com/i-9-ai/skills/blob/main/package.json).
 
 1. Pending Changesets create or update a draft version PR.
 2. `npm run version:packages` invokes the small repository script
