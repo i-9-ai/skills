@@ -69,7 +69,9 @@ It inspects actual files and can hand a user-clicked request to an advertised
 host agent, retaining no-change/findings/blocked outcomes or matching proposals.
 Saved work is selectable after reopening; message acceptance alone does not
 establish execution. Supplied candidate text is retained with its diff and
-local structural validation. Apply/recovery require operator approval of exact
+local structural validation. History reads decision receipts without authorizing
+a write. Explicit rejection closes an untouched proposal while retaining both
+versions. Apply/recovery require operator approval of exact
 source and candidate identities. The backend does not generate text, execute
 candidate scripts or certify official/behavioral validation. Public skills-only
 plugins and ordinary MCP startup do not enable this optional pilot.

@@ -255,6 +255,7 @@
             }
             .source-filters {
                 display: flex;
+                flex-wrap: wrap;
                 gap: 5px;
                 margin-top: 12px;
             }
@@ -378,6 +379,7 @@
             }
             .workspace-tabs {
                 display: flex;
+                flex-wrap: wrap;
                 margin: 24px 0 22px;
                 border-bottom: 1px solid var(--line);
             }
@@ -666,6 +668,7 @@
             }
             .saved-work small {
                 display: block;
+                overflow-wrap: anywhere;
                 color: var(--muted);
                 font-size: 11px;
             }
@@ -1072,9 +1075,8 @@
             <main class="library">
                 <aside class="catalog-pane" aria-labelledby="library-title">
                     <h1 id="library-title">Library</h1>
-                    <p class="catalog-intro">
-                        Browse selected copies and global skills. Read the actual SKILL.md to
-                        understand each skill.
+                    <p class="catalog-intro" id="library-summary">
+                        Browse selected copies and global skills.
                     </p>
                     <label for="search" class="search-label">Find a skill</label>
                     <input id="search" type="search" placeholder="Search name or responsibility…" />
@@ -1200,6 +1202,17 @@
                             Files
                         </button>
                         <button
+                            id="tab-history"
+                            type="button"
+                            role="tab"
+                            aria-selected="false"
+                            aria-controls="history-view"
+                            tabindex="-1"
+                            disabled
+                        >
+                            History
+                        </button>
+                        <button
                             id="tab-compare"
                             type="button"
                             role="tab"
@@ -1246,19 +1259,6 @@
                             </div>
                         </details>
                         <details class="identity-details">
-                            <summary id="activity-title">
-                                Review history and saved proposals
-                            </summary>
-                            <p id="activity-note" class="footnote">
-                                Select a skill to see its saved work.
-                            </p>
-                            <div
-                                id="activity-list"
-                                class="activity-list"
-                                aria-label="Saved skill work"
-                            ></div>
-                        </details>
-                        <details class="identity-details">
                             <summary>Advanced: supply candidate text yourself</summary>
                             <p class="footnote">
                                 Use this when you already have complete SKILL.md text. The agent
@@ -1290,6 +1290,19 @@
                             stays pending. Opening the panel never starts a review or enables
                             telemetry.
                         </p>
+                    </section>
+                    <section
+                        id="history-view"
+                        class="workspace-view"
+                        role="tabpanel"
+                        aria-labelledby="tab-history"
+                        hidden
+                    >
+                        <h3>Reviews and proposals</h3>
+                        <p id="activity-note" class="footnote" role="status">
+                            Select a skill to see its saved work.
+                        </p>
+                        <div id="activity-list" class="activity-list" aria-label="Saved skill work"></div>
                     </section>
                     <section
                         id="source-view"
@@ -1417,6 +1430,7 @@
                                     <button id="recover-prepare" type="button" hidden>
                                         Review recovery
                                     </button>
+                                    <button id="reject" type="button" hidden>Reject proposal…</button>
                                 </div>
                             </div>
                             <div class="approval-bar">
@@ -1504,6 +1518,13 @@
             ></textarea>
             <button id="request-send" type="button" class="primary">Send change request</button>
         </dialog>
+        <dialog id="reject-dialog" aria-labelledby="reject-title">
+            <h2 id="reject-title">Reject this proposal?</h2>
+            <p id="reject-target" class="panel-hash"></p>
+            <p>The skill stays unchanged. Both versions stay in History, but you cannot apply this proposal later. To decide later, cancel and choose Keep proposal.</p>
+            <button id="reject-cancel" type="button" autofocus>Cancel</button>
+            <button id="reject-confirm" type="button">Confirm rejection</button>
+        </dialog>
         <dialog id="resume-dialog" aria-labelledby="resume-title">
             <button id="resume-close" type="button">Close retained proposal lookup</button>
             <h2 id="resume-title">Inspect a retained proposal</h2>
@@ -1553,7 +1574,7 @@
                             this.renderCatalog();
                         });
                     }
-                    for (const view of ['overview', 'source', 'compare']) {
+                    for (const view of this.tabs()) {
                         this.el('tab-' + view).addEventListener('click', () =>
                             this.chooseWorkspace(view),
                         );
@@ -1573,6 +1594,7 @@
                         ['help-close', 'help-dialog'],
                         ['draft-close', 'draft-dialog'],
                         ['resume-close', 'resume-dialog'],
+                        ['reject-cancel', 'reject-dialog'],
                         ['request-close', 'request-dialog'],
                         ['workflow-close', 'workflow-dialog'],
                     ]) {
@@ -1589,9 +1611,11 @@
                             this.lastFocus?.focus();
                         });
                     }
-                    this.el('keep-proposal').addEventListener('click', () =>
-                        this.setWorkspace('overview'),
-                    );
+                    this.el('keep-proposal').addEventListener('click', () => {
+                        this.setWorkspace('overview');
+                        this.el('tab-overview').focus();
+                        this.run(() => this.loadActivity());
+                    });
                     this.el('resource-select').addEventListener('change', () => this.loadResource());
                     this.el('review').addEventListener('click', () =>
                         this.run(() => this.askAgent('review')),
@@ -1632,6 +1656,24 @@
                         this.navigateChange(1),
                     );
                     this.el('apply').addEventListener('click', () => this.run(() => this.commit()));
+                    this.el('reject').addEventListener('click', () => {
+                        this.el('approval').checked = false;
+                        this.actions();
+                        this.rejectTarget = this.proposal;
+                        this.el('reject-target').textContent =
+                            this.el('selected-origin').textContent + ' · ' + this.el('selected-title').textContent +
+                            ' · ' + this.proposal.base_sha256.slice(0, 10) + ' → ' +
+                            this.proposal.candidate_sha256.slice(0, 10);
+                        this.openDialog('reject-dialog');
+                    });
+                    this.el('reject-confirm').addEventListener('click', () => {
+                        if (!this.el('reject-dialog').open) return;
+                        const target = this.rejectTarget;
+                        this.rejectTarget = null;
+                        this.el('reject-dialog').close();
+                        if (target && target === this.proposal)
+                            return this.run(() => this.commit('reject'));
+                    });
                     this.el('inspect-proposal').addEventListener('click', () =>
                         this.run(() => this.refreshProposal()),
                     );
@@ -1828,8 +1870,16 @@
                 }
 
                 renderCatalog() {
-                    const query = this.el('search').value.toLowerCase();
+                    const query = this.el('search').value.trim().toLowerCase();
                     const source = this.el('source-filter').value || 'all';
+                    const globals = this.catalog.filter(item => item.source === 'global');
+                    const readOnly = globals.filter(item => item.read_only).length;
+                    this.el('filter-all').textContent = 'All · ' + this.catalog.length;
+                    this.el('filter-selected').textContent = 'Selected · ' + (this.catalog.length - globals.length);
+                    this.el('filter-global').textContent = 'Global · ' + globals.length;
+                    this.el('library-summary').textContent = globals.length
+                        ? 'Global skills · ' + (globals.length - readOnly) + ' editable, ' + readOnly + ' read only. Selected copies are separate.'
+                        : 'No global skills loaded. Check collection settings and catalog warnings.';
                     const matches = this.catalog.filter(
                         (item) =>
                             (source === 'all' || (item.source || 'selected') === source) &&
@@ -1878,7 +1928,7 @@
                         matches.length +
                         (matches.length === 1 ? ' skill shown · ' : ' skills shown · ') +
                         this.catalog.length +
-                        ' in the catalog';
+                        ' in the catalog · ' + matches.filter(item => item.read_only).length + ' read only';
                     if (!matches.length) {
                         const empty = document.createElement('p');
                         empty.className = 'empty-result';
@@ -1898,6 +1948,7 @@
                     this.activity = null;
                     this.currentReview = null;
                     this.currentDiff = null;
+                    this.decisionUnavailable = false;
                     this.el('review-outcome').textContent = 'Loading saved work';
                     this.el('result-summary').textContent = '';
                     this.el('result-coverage').textContent = '';
@@ -1942,7 +1993,7 @@
                         result.files +
                         ' files · ' +
                         result.bytes +
-                        ' bytes. Review and behavioral state are not inferred.' +
+                        ' bytes. Usage and behavioral evidence unavailable here. Check History for saved decisions.' +
                         (result.read_only_reason ? ' ' + result.read_only_reason : '');
                     this.el('source').value = result.text;
                     this.renderResources(result);
@@ -2004,16 +2055,21 @@
                     this.el(id).showModal();
                 }
 
+                tabs() {
+                    return ['overview', 'source', 'history', 'compare'];
+                }
+
                 setWorkspace(view) {
-                    if (view === 'source' && !this.selected) return;
+                    if ((view === 'source' || view === 'history') && !this.selected) return;
                     if (view === 'compare' && !this.proposal && !this.editing) return;
                     this.workspace = view;
-                    for (const tab of ['overview', 'source', 'compare']) {
+                    for (const tab of this.tabs()) {
                         this.el('tab-' + tab).setAttribute('aria-selected', String(view === tab));
                         this.el('tab-' + tab).setAttribute('tabindex', view === tab ? '0' : '-1');
                     }
                     this.el('overview-view').hidden = view !== 'overview';
                     this.el('source-view').hidden = view !== 'source';
+                    this.el('history-view').hidden = view !== 'history';
                     const workflow = this.el('workflow-dialog');
                     if (view === 'compare') {
                         if (!workflow.open) workflow.show();
@@ -2029,7 +2085,7 @@
 
                 navigateTabs(event, current) {
                     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-                    const available = ['overview', 'source', 'compare'].filter(
+                    const available = this.tabs().filter(
                         (view) => !this.el('tab-' + view).disabled,
                     );
                     const index = available.indexOf(current);
@@ -2052,6 +2108,8 @@
                     )
                         return this.run(() => this.openCurrentDiff());
                     this.setWorkspace(view);
+                    if (view === 'history' && this.selected)
+                        return this.run(() => this.loadActivity());
                 }
 
                 help(type) {
@@ -2145,9 +2203,26 @@
                     if (!this.selected) return;
                     const skill = this.selected.skill;
                     const version = ++this.activityVersion;
-                    const result = await this.call('skill_panel_activity', { skill });
+                    let result;
+                    try {
+                        result = await this.call('skill_panel_activity', { skill });
+                    } catch (error) {
+                        if (this.selected?.skill !== skill || this.activityVersion !== version) return;
+                        this.historyUnavailable = true;
+                        this.el('activity-note').textContent = 'History unavailable. Previous observations may be outdated. Check for results to retry.';
+                        if (!this.activity) {
+                            this.el('review-outcome').textContent = 'History unavailable';
+                            this.el('request-status').textContent = 'Could not read saved work. Check for results to retry.';
+                            this.el('diff-status').textContent = 'Saved proposals could not be verified.';
+                        }
+                        throw error;
+                    }
                     if (this.selected?.skill !== skill || this.activityVersion !== version) return;
-                    if (JSON.stringify(this.activity) !== JSON.stringify(result)) {
+                    const revision = this.selected.package_sha256 || this.selected.sha256;
+                    if (this.historyUnavailable || this.activityRevision !== revision ||
+                        JSON.stringify(this.activity) !== JSON.stringify(result)) {
+                        this.historyUnavailable = false;
+                        this.activityRevision = revision;
                         this.activity = result;
                         this.renderActivity(result);
                         if (watch && this.workspace === 'overview')
@@ -2167,6 +2242,17 @@
                 }
 
                 renderActivity(activity) {
+                    const openDecision = activity.proposals.find(item => item.proposal_id === this.proposal?.proposal_id);
+                    if (openDecision?.status === 'unavailable' && !this.pendingWrite && !this.unresolved && !this.uncertain) {
+                        this.proposal = null;
+                        this.rejectTarget = null;
+                        this.el('approval').checked = false;
+                        if (this.el('reject-dialog').open) this.el('reject-dialog').close();
+                        if (this.workspace === 'compare' && !this.editing) {
+                            this.setWorkspace('history');
+                            this.el('tab-history').focus();
+                        }
+                    }
                     if (this.proposal) this.renderCoverage(this.proposal);
                     this.el('activity-list').replaceChildren();
                     const labels = {
@@ -2177,16 +2263,21 @@
                     };
                     const currentHash = this.selected.package_sha256 || this.selected.sha256;
                     this.renderCurrentResult(activity, labels);
+                    const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
                     this.el('activity-note').textContent =
-                        activity.requests.length +
-                        ' reviews · ' +
-                        activity.proposals.length +
-                        ' proposals retained. Results are agent reports; open a proposal to verify its current bytes.';
+                        count(activity.requests.length, 'review') + ' · ' +
+                        count(activity.proposals.length, 'proposal') +
+                        ' retained. Open a diff to verify live files. Official and behavioral results are unavailable here.';
                     for (const request of activity.requests) {
                         const card = document.createElement('article');
                         card.className = 'workflow-card saved-work';
                         const title = document.createElement('h4');
-                        title.textContent = request.result
+                        const linked = activity.proposals.find(item => item.proposal_id === request.result?.proposal_id);
+                        title.textContent = linked?.status === 'unavailable'
+                            ? 'Review with unavailable decision'
+                            : linked?.status && linked.status !== 'proposed'
+                            ? 'Review with saved decision'
+                            : request.result
                             ? labels[request.result.outcome]
                             : 'Awaiting recorded result';
                         const summary = document.createElement('p');
@@ -2210,8 +2301,13 @@
                             );
                             card.append(button);
                         }
+                        if (request.result?.reviewed_files?.length) {
+                            const coverage = document.createElement('small');
+                            coverage.textContent = 'Reported files · ' + request.result.reviewed_files.join(', ');
+                            card.append(coverage);
+                        }
                         if (request.result?.proposal_id)
-                            this.proposalButton(card, request.result.proposal_id);
+                            this.proposalButton(card, request.result.proposal_id, linked);
                         this.el('activity-list').append(card);
                     }
                     for (const proposal of activity.proposals) {
@@ -2228,10 +2324,11 @@
                         const rationale = document.createElement('p');
                         rationale.textContent = proposal.rationale;
                         const note = document.createElement('small');
-                        note.textContent =
-                            'Open to verify source, validation and application state.';
+                        note.textContent = proposal.created_at
+                            ? new Date(proposal.created_at).toLocaleString()
+                            : 'Open to verify source, validation and application state.';
                         card.append(title, rationale, note);
-                        this.proposalButton(card, proposal.proposal_id);
+                        this.proposalButton(card, proposal.proposal_id, proposal);
                         this.el('activity-list').append(card);
                     }
                 }
@@ -2240,16 +2337,20 @@
                     const latest = activity.requests[0] || null;
                     this.currentReview = latest;
                     const linked = latest?.result?.proposal_id;
-                    this.currentDiff = this.selected.read_only
-                        ? null
-                        : linked || activity.proposals[0]?.proposal_id || null;
-                    this.el('review-outcome').textContent = latest
-                        ? latest.result
-                            ? labels[latest.result.outcome]
-                            : 'Awaiting recorded result'
-                        : this.currentDiff
-                          ? 'Saved proposal available'
-                          : 'No review yet';
+                    const saved = linked
+                        ? activity.proposals.find(item => item.proposal_id === linked)
+                        : activity.proposals[0];
+                    const unavailable = saved?.status === 'unavailable';
+                    this.decisionUnavailable = unavailable;
+                    this.currentDiff = unavailable ? null : linked || activity.proposals[0]?.proposal_id || null;
+                    const recorded = saved && (saved.write_intent || (saved.status && saved.status !== 'proposed'));
+                    let heading = this.currentDiff ? 'Saved proposal available' : 'No review yet';
+                    if (latest) heading = latest.result
+                        ? labels[latest.result.outcome]
+                        : 'Awaiting recorded result';
+                    if (recorded && (!latest || linked))
+                        heading = this.decisionLabel(saved) + ' · saved decision';
+                    this.el('review-outcome').textContent = unavailable && (!latest || linked) ? 'Decision unavailable' : heading;
                     const currentHash = this.selected.package_sha256 || this.selected.sha256;
                     this.el('request-status').textContent = latest
                         ? (latest.result
@@ -2271,11 +2372,16 @@
                     this.el('current-result-details').open = false;
                     this.el('continue-current').hidden = !latest || Boolean(latest.result);
                     this.el('view-diff').textContent = this.currentDiff
-                        ? linked
+                        ? linked && !recorded && !this.selected.read_only
                             ? 'View proposed diff'
                             : 'Open saved diff'
                         : 'View diff';
-                    this.el('diff-status').textContent = this.diffExplanation(latest, linked);
+                    this.el('diff-status').textContent = unavailable
+                        ? 'Cannot verify this proposal’s decision. Open History to inspect other saved work.'
+                        : recorded && this.currentDiff
+                        ? (latest && !linked ? 'Separate saved proposal · ' : '') +
+                            this.decisionLabel(saved) + ' · open the saved diff to verify the current source.'
+                        : this.diffExplanation(latest, linked);
                     this.actions();
                 }
 
@@ -2297,7 +2403,6 @@
 
                 async openCurrentDiff() {
                     if (this.unresolved) return this.showUnresolved();
-                    if (this.selected?.read_only) return;
                     const proposalId = this.currentDiff || this.proposal?.proposal_id;
                     if (!proposalId) return;
 
@@ -2305,7 +2410,31 @@
                     this.el('workflow-status').focus({ preventScroll: true });
                 }
 
-                proposalButton(card, id) {
+                decisionLabel(proposal) {
+                    if (proposal.status === 'unavailable') return 'Decision unavailable';
+                    if (proposal.write_intent) return 'Unconfirmed ' + proposal.write_intent + ' · inspect first';
+                    return { applied: 'Applied', recovered: 'Recovered', rejected: 'Rejected', proposed: 'Proposed' }[proposal.status] || 'Inspect decision';
+                }
+
+                proposalButton(card, id, proposal) {
+                    if (proposal?.base_sha256 && proposal.candidate_sha256) {
+                        const pair = document.createElement('p');
+                        const current = this.selected.package_sha256;
+                        const match = !current ? 'package identity unavailable'
+                            : current === proposal.base_sha256 ? 'inspected original'
+                            : current === proposal.candidate_sha256 ? 'inspected candidate'
+                            : 'inspected package matches neither revision';
+                        pair.textContent = this.decisionLabel(proposal) + ' · ' +
+                            proposal.base_sha256.slice(0, 10) + ' → ' +
+                            proposal.candidate_sha256.slice(0, 10) + ' · ' + match;
+                        card.append(pair);
+                    }
+                    if (proposal?.status === 'unavailable') {
+                        const warning = document.createElement('small');
+                        warning.textContent = 'Preserve the receipt and snapshots. Check the local store before retrying. Other proposals remain available.';
+                        card.append(warning);
+                        return;
+                    }
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.textContent = 'Compare proposal';
@@ -2658,11 +2787,13 @@
                     this.el('apply').disabled =
                         this.busy || !allowed || !this.el('approval').checked;
                     this.el('approval').disabled = this.busy || !allowed;
-                    this.el('recover-prepare').hidden = !canRecover || this.mode === 'recover';
+                    this.el('recover-prepare').hidden = !canRecover || this.mode === 'recover' ||
+                        Boolean(this.selected?.read_only);
                     this.el('recover-prepare').disabled = this.busy || blocked;
                     this.el('edit').disabled =
                         this.busy ||
                         blocked ||
+                        Boolean(this.selected?.read_only) ||
                         !proposal ||
                         proposal.status !== 'proposed' ||
                         proposal.source_state !== 'original' ||
@@ -2683,6 +2814,11 @@
                         ? 'Refresh skill details'
                         : 'Inspect unresolved write';
                     this.el('tab-source').disabled = !this.selected;
+                    this.el('tab-history').disabled = !this.selected;
+                    this.el('reject').hidden = !proposal || proposal.status !== 'proposed' ||
+                        proposal.source_state !== 'original' || Boolean(proposal.write_intent) ||
+                        this.mode !== 'apply' || Boolean(this.selected?.read_only);
+                    this.el('reject').disabled = this.busy || blocked;
                     this.el('tab-compare').disabled =
                         !proposal && !this.editing && !this.currentDiff;
                     this.el('review').disabled = this.busy || blocked || !this.selected;
@@ -2691,11 +2827,7 @@
                     this.el('manual-candidate').disabled = this.el('evolve').disabled;
                     this.el('request-send').disabled = this.el('evolve').disabled;
                     this.el('activity-refresh').disabled = this.busy || !this.selected;
-                    this.el('view-diff').disabled =
-                        this.busy ||
-                        blocked ||
-                        !this.currentDiff ||
-                        Boolean(this.selected?.read_only);
+                    this.el('view-diff').disabled = this.busy || blocked || !this.currentDiff;
                     this.el('continue-current').disabled =
                         this.busy ||
                         blocked ||
@@ -2738,12 +2870,16 @@
                     const proposal = this.proposal?.skill === this.selected.skill && !this.editing
                         ? this.proposal : null;
                     if (!proposal) {
+                        if (this.decisionUnavailable) return 'Decision unavailable · check History';
                         if (this.currentDiff) return 'Saved candidate · open its diff to inspect state';
                         if (this.currentReview?.result) return 'No candidate · nothing to approve';
                         return this.activity ? 'No candidate recorded' : 'Proposal state not inspected';
                     }
                     // This may be an older saved proposal, not the latest review's result.
-                    const prefix = 'Opened proposal · ';
+                    const separate = this.currentReview &&
+                        this.currentReview.result?.proposal_id !== proposal.proposal_id;
+                    const prefix = separate ? 'Opened proposal · separate from this review · ' : 'Opened proposal · ';
+                    if (proposal.status === 'rejected') return prefix + 'rejected · no change applied';
                     if (proposal.write_intent)
                         return prefix + 'retained write intent; inspect before deciding';
                     if (proposal.source_state === 'changed')
@@ -2765,6 +2901,14 @@
 
                 writeFeedback() {
                     const proposal = this.proposal;
+                    if (this.selected?.read_only)
+                        return {label: 'Read only', title: 'Comparison only', detail: 'This global skill is read only. You can compare retained versions but cannot edit, reject, apply or restore them.'};
+                    if (this.pendingWrite === 'reject')
+                        return {label: 'Rejecting…', title: 'Recording your decision…', detail: 'No skill file will be written.'};
+                    if (this.unresolved?.action === 'reject')
+                        return {label: 'Check decision', title: 'Rejection unconfirmed', detail: 'Refresh proposal state to check the receipt. The panel will not resend your decision.'};
+                    if (proposal?.status === 'rejected')
+                        return {complete:true, label:'Rejected', title:'Proposal rejected', detail:'This proposal is closed. History keeps both versions. Request a new proposal to make a change.'};
                     const recovery = this.mode === 'recover';
                     const completed = this.completedWrite(proposal);
                     const label = recovery ? 'Restore approved version' : 'Approve & apply';
@@ -2851,13 +2995,23 @@
                     this.el('write-feedback-title').textContent = state.title;
                     this.el('write-feedback-detail').textContent = state.detail;
                     this.el('apply').textContent = state.label;
-                    this.el('approval-choice').hidden = Boolean(state.complete);
+                    this.el('approval-choice').hidden = Boolean(state.complete || this.selected?.read_only);
+                    if (this.selected?.read_only) {
+                        this.el('write-scope').textContent = 'Read-only global skill. No changes are available.';
+                        this.el('keep-proposal').textContent = 'Back to skill';
+                        this.el('keep-caption').textContent = 'The comparison remains available in History.';
+                        return;
+                    }
                     this.el('keep-proposal').textContent = state.complete
                         ? 'Back to skill'
                         : 'Keep proposal';
                     this.el('keep-caption').textContent = state.complete
                         ? 'The proposal and operation evidence remain saved.'
                         : 'Leave this view. The retained proposal remains available.';
+                    if (state.complete && this.proposal?.status === 'rejected') {
+                        this.el('write-scope').textContent = 'Rejection left the skill unchanged.';
+                        return;
+                    }
                     if (state.complete)
                         this.el('write-scope').textContent =
                             'Operation confirmed for the selected ' +
@@ -2874,12 +3028,12 @@
 
                 showUnresolved(detail = '') {
                     if (!this.unresolved) return;
-                    this.mode = this.unresolved.action;
+                    this.mode = this.unresolved.action === 'recover' ? 'recover' : 'apply';
                     this.uncertain = true;
                     this.renderProposal(this.unresolved.proposal);
                     this.el('workflow-title').textContent =
                         (this.unresolved.confirmed ? 'Refresh confirmed ' : 'Inspect unresolved ') +
-                        (this.mode === 'recover' ? 'recovery' : 'application') +
+                        ({ apply: 'application', recover: 'recovery', reject: 'rejection' })[this.unresolved.action] +
                         ' · ' +
                         (this.selected?.name || this.proposal.skill);
                     this.el('workflow-base').textContent =
@@ -2953,6 +3107,9 @@
                         proposal_id: incoming.proposal_id,
                     });
                     await this.inspect(result.skill);
+                    if (this.activity?.proposals.some(item =>
+                        item.proposal_id === result.proposal_id && item.status === 'unavailable'
+                    )) throw new Error('Decision unavailable. Check History before retrying.');
                     if (this.selected.package_sha256 !== result.source_sha256) {
                         result = await this.call('skill_panel_proposal', {
                             proposal_id: result.proposal_id,
@@ -2973,18 +3130,23 @@
                     if (!this.el('workflow-dialog').open) this.openDialog('workflow-dialog');
                 }
 
-                async commit() {
+                async commit(action = this.mode) {
+                    const tool = {
+                        apply: 'skill_panel_apply',
+                        recover: 'skill_panel_recover',
+                        reject: 'skill_panel_reject',
+                    }[action];
                     if (
+                        !tool ||
                         !this.proposal ||
                         this.selected?.read_only ||
-                        !this.el('approval').checked ||
+                        (action === 'reject' ? this.el('reject').hidden : !this.el('approval').checked) ||
                         this.pendingWrite ||
                         this.uncertain ||
                         this.unresolved
                     )
                         return;
                     const proposal = this.proposal;
-                    const action = this.mode;
                     this.el('approval').checked = false;
                     this.pendingWrite = action;
                     this.actions();
@@ -2992,7 +3154,7 @@
                     let confirmed = null;
                     try {
                         let result = await this.call(
-                            action === 'recover' ? 'skill_panel_recover' : 'skill_panel_apply',
+                            tool,
                             {
                                 action,
                                 proposal_id: proposal.proposal_id,
@@ -3006,6 +3168,11 @@
                         this.unresolved = null;
                         this.uncertain = false;
                         this.renderProposal(result);
+                        if (action === 'reject') {
+                            this.el('workflow-status').textContent = this.writeFeedback().detail;
+                            this.focusWriteFeedback();
+                            return;
+                        }
                         result = await this.refreshProposalSelection(result);
                         if (result !== this.proposal) this.renderProposal(result);
                         this.actions();

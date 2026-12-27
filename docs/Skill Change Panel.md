@@ -27,7 +27,7 @@ Both flags are required together. The dependency-free local plugin entrypoint
 accepts the same selections after `--host codex`, `--host claude` or
 `--host copilot`. This is an explicit configuration choice; existing manifests
 do not silently turn the panel or its write operations on. The explicitly selected
-pilot mode exposes only its nine panel tools; unrelated evidence/database writes
+pilot mode exposes only its ten panel tools; unrelated evidence/database writes
 are unavailable. Without these flags, the normal catalog and telemetry MCP keeps
 its existing tools and contracts.
 
@@ -292,6 +292,39 @@ grant a fallback write permission.
 Removing the switch disables new global mutation; preserve all retained state.
 No global catalog, telemetry or public plugin configuration is synchronized.
 
+## From a signal to a decision
+
+1. **Locate the problem.** Filter by source. Counts describe the loaded
+   collection even while searching. Check the source badge and read-only
+   reason. Missing sources and incomplete coverage make counts lower bounds.
+   Open **Files** and **History** before asking for another review.
+2. **Prioritize a reproducible failure.** Prefer a repeated error with real
+   consequences over a popularity signal. In **Describe a change**, include a
+   sanitized input, observed result, desired outcome and one behavior to keep.
+   Ask for findings alone when the cause is uncertain.
+3. **Freeze a baseline.** Use the same cases, environment and rubric for the
+   inspected package and proposed version. Include a normal input, the failing
+   case and a refusal or ambiguous case. Record what actually ran, expected and
+   observed outcomes and both package identities. Use the separate
+   [behavioral benchmark](https://github.com/i-9-ai/skills/wiki/Behavioral-Benchmark)
+   for comparable executions. The panel asks for evidence in the agent report.
+   It does not run those cases, load usage data or infer improvement from a
+   passing structural check. Missing evidence stays unknown.
+4. **Decide on the exact pair.** Check the report, inspected files, word-level
+   diff and validation limits. **Keep proposal** postpones a decision.
+   **Reject proposal…** asks for confirmation and saves a terminal rejection
+   without editing any skill. The versions stay readable. A later attempt needs
+   a new proposal. **Approve & apply** requires a separate checked approval.
+5. **Verify and learn.** Reopen **History**, inspect the saved diff and match
+   the live package. Repeat the cases on the applied revision. If it regresses,
+   inspect the reverse diff and approve recovery separately. Use the failed
+   case as an input to the next review. Keep sensitive inputs out of reports.
+
+For example, on a disposable naming skill, compare an available slug, an exact
+collision and an unavailable inventory. A useful change explains what to do
+when the inventory is missing while preserving the collision check and the
+rule against renaming files. A proposed example alone is not an observed run.
+
 ## Review a real candidate
 
 The three **Last observed workflow stages** near the selected title separate a
@@ -306,15 +339,21 @@ proposal before deciding; this summary supplies no consent or extra tool calls.
 
 The compact library stays beside one skill workspace on desktop and stacks above
 it at narrow widths. **Overview** explains the source boundary and exposes the
-inspected identity. **SKILL.md** shows the last inspected read-only entrypoint;
+inspected identity. **Files** shows the last inspected read-only entrypoint;
 it does not claim to observe later disk changes automatically.
 The **current result** sits immediately below the selected skill title, before
 its description, evidence detail and workspace tabs. It shows a bounded report
 excerpt, a **Read full review result** disclosure for long reports, and the reason
 a diff is or is not available. The full report uses normal document flow rather
-than a separately scrolling text box. Older work and generic instructions live
-under collapsed **Review history and saved proposals** and **How review and diff
-approval work** disclosures.
+than a separately scrolling text box. **History** reloads saved reviews, reported
+files and proposals with short package fingerprints and recorded decisions.
+The pair is compared with the last inspection. A match is not authorization.
+The proposal opens against actual disk bytes before any decision. If history
+cannot load, **Check for results** retries without sending another request.
+**Decision unavailable** isolates an unreadable decision. Other comparisons
+remain accessible. Preserve the affected proposal and both snapshots. Never
+delete an unreadable receipt to permit a write. A stopped writer may leave
+a private `.receipt-*.tmp` file. Only the final, verified receipt counts.
 
 **View proposed diff** and the **Diff & approval** tab become available as soon
 as a retained proposal is listed. Either action reloads its authoritative state
@@ -399,8 +438,9 @@ inventing categories, quality scores or related-skill recommendations.
    hashes again before replacing the entrypoint. Editing the candidate or
    changing selection, leaving the comparison or refreshing its proposal clears
    UI consent. **Keep proposal** returns to the overview without applying; the
-   comparison remains selectable under **Review history and saved proposals** after reopening
-   the panel, and the server retains its ID and artifacts.
+   comparison remains selectable under **History** after reopening the panel.
+   If global writes are later disabled, retained comparisons for accessible
+   global packages remain readable. Editing and all decisions are disabled.
    A status beside the approval controls shows the operation in progress and its
    observed outcome. After a confirmed application, the disabled button reads
    **Applied**, the approval checkbox is hidden and **Back to skill** returns to
@@ -443,6 +483,7 @@ proposals/<proposal-id>/
   before/<skill>/        preserved original package
   candidate/<skill>/     supplied candidate package
   proposal.json         byte-bound proposal and observed local validation
+  rejected.json         explicit rejection, mutually exclusive with writes
   applying.json         write intent, if application was requested
   applied.json          completed application, when observed
   recovering.json       recovery intent, when requested
@@ -451,6 +492,14 @@ proposals/request/<request-id>/
   request.json          source-bound user intent, kind and optional focus
   result.json           immutable agent report, when recorded
 ```
+
+Use one compatible writer per private store. Older runtimes do not recognize
+`rejected.json`. Preserve the whole directory and avoid downgrading the writer
+or sharing the store with older installations. A rejection uses one existing
+proposal slot and does not remove history. If confirmation is interrupted,
+refresh that proposal before deciding. The app-only `skill_panel_reject`
+operation checks the proposal ID, both full hashes and explicit rejection,
+and refuses a changed source or pending write.
 
 After reopening, select the skill and choose **View proposed diff**, **Open saved
 diff**, or **Compare proposal** in its history. **Advanced: open by ID** is only a

@@ -22,6 +22,8 @@ Verify every requirement has an implementation and a check or an explicit limit.
 
 ## Child DOX index
 
+- [Panel library history](2026-12-20-18-54-50-panel-library-history.md): source counts, explicit proposal decisions and isolated acceptance. No automatic activation or history migration.
+
 - [Dependabot Changesets](2026-11-18-17-03-19-dependabot-changesets.md): trusted release-note follow-up, acceptance checks and rollback for eligible dependency PRs; preserves existing notes and requires exact-head writes without merging or publishing.
 
 - [Routing decision collection](2026-11-17-16-51-30-routing-decision-collection.md): atomic explicit skill selections and end-to-end co-routing queries; native task choices and consumer installation require their own evidence and authority.

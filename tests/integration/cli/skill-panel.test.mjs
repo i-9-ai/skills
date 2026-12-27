@@ -76,7 +76,11 @@ for (const globalEvolution of [false, true]) {
                 JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n',
             );
             const tools = (await rpc('tools/list')).result.tools;
-            assert.equal(tools.length, 9);
+            assert.equal(tools.length, 10);
+            assert.deepEqual(
+                tools.find((tool) => tool.name === 'skill_panel_reject')._meta.ui.visibility,
+                ['app'],
+            );
             for (const tool of tools)
                 assert.equal(
                     tool.inputSchema.type,
@@ -209,6 +213,19 @@ for (const globalEvolution of [false, true]) {
             );
             assert.equal(fs.readFileSync(f.entrypoint, 'utf8'), f.before);
 
+            const declined = (
+                await call('skill_panel_propose', {
+                    skill: target,
+                    base_sha256: inspection.package_sha256,
+                    after: f.after,
+                    rationale: 'Decline a new candidate.',
+                })
+            ).structuredContent;
+            const rejected = (await call('skill_panel_reject', f.approval(declined, 'reject')))
+                .structuredContent;
+            assert.equal(rejected.status, 'rejected');
+            assert.equal((await call('skill_panel_apply', f.approval(declined))).isError, true);
+            assert.equal(fs.readFileSync(f.entrypoint, 'utf8'), f.before);
             // Long escaped lines remain valid below 32 KiB; the text fallback must not
             // duplicate the full before/after/diff payload and overflow the MCP envelope.
             const escaped = String.fromCharCode(92, 34).repeat(15000);
