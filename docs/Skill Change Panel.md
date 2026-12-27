@@ -326,8 +326,9 @@ Remove the flag and restart or reprepare to disconnect.
 
 Use a canonical absolute path to an existing, current rollback-journal SQLite
 file outside the selected roots, package source, YAML dependency, staging
-and state. Missing, linked, WAL-mode
-or incompatible stores remain unavailable. The panel never upgrades a schema,
+and state. Missing, linked, WAL-mode or incompatible stores remain unavailable.
+The panel also rejects a database with a `-wal` file beside it, even when its
+header indicates rollback mode. The panel never upgrades a schema,
 creates a database, enables collection or opens evidence on startup. For a
 changed source, inspect again. For a query over 5,000 read rows across the
 period or 100 matching quality receipts, shorten the period. The lookup

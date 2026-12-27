@@ -144,6 +144,30 @@ test('too many quality receipts refuse the summary rather than clipping it to an
     assert.throws(() => f.panel.evidence(f.input), { code: 'query_limit_exceeded' });
 });
 
+test('a WAL sidecar blocks a rollback-mode History lookup without creating shared memory', (t) => {
+    const f = fixture(t);
+    const connection = new SkillEvidenceDatabaseRepository(f.database);
+    try {
+        new SkillQualityRepository(connection).record(assertion());
+    } finally {
+        connection.close();
+    }
+
+    const original = fs.readFileSync(f.database);
+    assert.deepEqual([...original.subarray(18, 20)], [1, 1]);
+    const wal = `${f.database}-wal`;
+    fs.writeFileSync(wal, 'leftover WAL', { flag: 'wx' });
+    assert.equal(fs.existsSync(`${f.database}-shm`), false);
+    const inventory = fs.readdirSync(f.root);
+    assert.throws(() => f.panel.evidence(f.input), { code: 'storage_unavailable' });
+    assert.deepEqual(fs.readdirSync(f.root), inventory);
+    assert.deepEqual(fs.readFileSync(f.database), original);
+    assert.equal(fs.readFileSync(wal, 'utf8'), 'leftover WAL');
+
+    fs.renameSync(wal, `${wal}.saved`);
+    assert.equal(f.panel.evidence(f.input).reads, 0);
+});
+
 test('stale, WAL, linked and inconsistent databases remain unavailable without writes', (t) => {
     for (const mode of ['stale', 'wal', 'linked', 'inconsistent']) {
         const f = fixture(t);

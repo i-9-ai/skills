@@ -76,7 +76,7 @@ export const messages = {
             emphasis: 'Approve the change.',
             badge: 'Local dashboard pilot',
             description:
-                'Filter selected and global skills by source. Open History to compare revisions and see which proposals you applied, rejected or restored. With an optional read-only database, check recorded reads and evaluations for matching content.',
+                'Filter skills by source. Open History to compare revisions and review decisions. With an optional read-only database, see reads by collection label and skill name, including other or unknown revisions. Evaluations match the inspected content.',
             steps: [
                 {
                     title: 'Read the whole package',
@@ -239,7 +239,7 @@ export const messages = {
             emphasis: 'Aprove a mudança.',
             badge: 'Piloto de painel local',
             description:
-                'Filtre as skills selecionadas e globais por origem. Abra o histórico para comparar versões e ver quais propostas você aplicou, recusou ou reverteu. Com uma base opcional somente para leitura, consulte as leituras registradas e as avaliações do mesmo conteúdo.',
+                'Filtre as skills por origem. Abra o histórico para comparar versões e rever decisões. Com uma base opcional somente para leitura, veja as leituras por rótulo da coleção e nome da skill, incluindo outras versões ou versões desconhecidas. As avaliações correspondem ao conteúdo inspecionado.',
             steps: [
                 {
                     title: 'Leia o pacote inteiro',
@@ -405,7 +405,7 @@ export const messages = {
             emphasis: 'Apruebe el cambio.',
             badge: 'Piloto de panel local',
             description:
-                'Filtre las skills seleccionadas y globales por origen. Abra el historial para comparar versiones y ver qué propuestas aplicó, rechazó o revirtió. Con una base de datos opcional de solo lectura, consulte las lecturas registradas y las evaluaciones del mismo contenido.',
+                'Filtre las skills por origen. Abra el historial para comparar versiones y revisar decisiones. Con una base de datos opcional de solo lectura, consulte las lecturas por etiqueta de la colección y nombre de la skill, incluidas otras versiones o versiones desconocidas. Las evaluaciones corresponden al contenido inspeccionado.',
             steps: [
                 {
                     title: 'Lea el paquete completo',

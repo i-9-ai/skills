@@ -16,6 +16,8 @@ export class SkillEvidenceDatabaseRepository {
             : collections;
         new PluginDataRepository().verifyDatabase(filename, roots);
         // SQLite can create shared-memory sidecars even for a read-only WAL connection.
+        if (lstatSync(`${filename}-wal`, { throwIfNoEntry: false }))
+            throw new Error('Select a rollback-journal SQLite database without a WAL sidecar.');
         const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
             const versions = Buffer.alloc(2);
