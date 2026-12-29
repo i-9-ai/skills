@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { CatalogError, checkCatalog, syncCatalog, validateCatalogData, parseSkillSummary } from '../../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
+import { CatalogError, checkCatalog, deriveCatalog, syncCatalog, validateCatalogData, parseSkillSummary } from '../../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 
 const PACKAGE = fileURLToPath(new URL('../../../.agents/skills/skills-catalog', import.meta.url));
 
@@ -70,28 +70,62 @@ test('global discovery rejects links in grouping directories before package boun
     assert.throws(() => syncCatalog(root, { layout: 'global' }), /must not be a symbolic link/);
 });
 
-test('linked global discovery stops at the package budget before opening further packages', (t) => {
+test('one collection scales through the former boundary and fails closed on late conflicts', (t) => {
     const root = fixture(t);
-    const sources = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-catalog-linked-budget-'));
-    t.after(() => fs.rmSync(sources, { recursive: true, force: true }));
-    for (let index = 0; index < 260; index += 1) {
-        const name = `skill-${String(index).padStart(3, '0')}`;
-        skill(path.join(sources, name), name);
-        fs.symlinkSync(path.join(sources, name), path.join(root, 'skills', name));
-    }
-    const prefix = fs.realpathSync(sources) + path.sep;
-    const open = fs.openSync;
-    let packagesOpened = 0;
-    t.mock.method(fs, 'openSync', (filename, ...args) => {
-        if (typeof filename === 'string' && filename.startsWith(prefix) && filename.endsWith('/SKILL.md')) {
-            packagesOpened += 1;
-            assert.ok(packagesOpened <= 257, 'package contents read after the 256-package limit failed');
+    const vendor = path.join(root, 'vendor');
+    const options = { layout: 'global', allowPackageLinkRoots: [vendor] };
+    const file = path.join(root, 'skills-catalog.json');
+    for (let i = 1; i <= 265; i++) {
+        const name = 'item-' + String(i).padStart(3, '0');
+        const target = path.join(root, 'skills', name);
+        if (i <= 16) {
+            skill(path.join(vendor, name), name);
+            fs.symlinkSync(path.join(vendor, name), target);
+        } else {
+            skill(target, name);
         }
+        if (![249, 256, 257, 265].includes(i)) continue;
+        assert.equal(syncCatalog(root, options).packages, i);
+        assert.equal(checkCatalog(root, options).packages, i);
+        assert.equal(syncCatalog(root, options).changed, false);
+    }
+
+    const accepted = fs.readFileSync(file);
+    assert.throws(() => syncCatalog(root, { layout: 'global' }), /explicit --allow/);
+    skill(path.join(root, 'skills', 'team', 'item-265'), 'item-265');
+    assert.throws(() => syncCatalog(root, options), /ambiguous/);
+    assert.deepEqual(fs.readFileSync(file), accepted);
+});
+
+test('the cumulative entrypoint budget includes trusted links and stops before opening excess bytes', (t) => {
+    const root = fixture(t);
+    const vendor = path.join(root, 'vendor');
+    const options = { layout: 'global', allowPackageLinkRoots: [vendor] };
+    for (let i = 0; i < 256; i++) {
+        const name = 'entry-' + i;
+        const directory = path.join(i === 0 ? vendor : path.join(root, 'skills'), name);
+        skill(directory, name);
+        fs.truncateSync(path.join(directory, 'SKILL.md'), 256 * 1024);
+        if (i === 0) fs.symlinkSync(directory, path.join(root, 'skills', name));
+    }
+    const excess = path.join(root, 'skills', 'z-extra');
+    skill(excess, 'z-extra');
+    const open = fs.openSync;
+    t.mock.method(fs, 'openSync', (filename, ...args) => {
+        assert.notEqual(filename, path.join(fs.realpathSync(excess), 'SKILL.md'));
         return open(filename, ...args);
     });
-    assert.throws(() => syncCatalog(root, { layout: 'global', allowPackageLinkRoots: [sources] }), /at most 256 packages/);
-    assert.equal(packagesOpened, 257);
+    assert.throws(() => syncCatalog(root, options), /combined SKILL.md inputs exceed 64 MiB/);
     assert.equal(fs.existsSync(path.join(root, 'skills-catalog.json')), false);
+});
+
+test('a short read cannot turn a changing entrypoint into a valid prefix', (t) => {
+    const root = fixture(t);
+    skill(path.join(root, 'skills', 'short'), 'short');
+    const read = fs.readSync;
+    t.mock.method(fs, 'readSync', (fd, bytes, offset, length, position) =>
+        offset ? 0 : read(fd, bytes, offset, length - 3, position));
+    assert.throws(() => syncCatalog(root, { layout: 'global' }), /changed while being read/);
 });
 
 test('catalog summaries retain equally indented metadata and reject implicit scalar types', () => {
@@ -131,13 +165,36 @@ test('catalog output and collection roots reject symbolic and hard links', (t) =
     assert.throws(() => syncCatalog(linkedRoot, { layout: 'global' }), /collection root must be a real directory/);
 });
 
-test('repository discovery stops at its entry budget before reading package metadata', (t) => {
+test('reject oversized canonical output before returning, previewing or replacing a catalog', (t) => {
     const root = fixture(t);
     const directory = path.join(root, '.agents', 'skills');
-    fs.mkdirSync(directory, { recursive: true });
-    for (let index = 0; index < 258; index++) fs.mkdirSync(path.join(directory, `package-${index}`));
-    assert.throws(() => syncCatalog(root), /repository discovery exceeds 257 entries/);
-    assert.equal(fs.existsSync(path.join(root, 'skills-catalog.json')), false);
+    skill(path.join(directory, 'first'), 'first');
+    syncCatalog(root);
+    const file = path.join(root, 'skills-catalog.json');
+    const before = fs.readFileSync(file);
+
+    // Multibyte summaries fit compact JSON. Two-space indentation makes the actual output too large.
+    for (let i = 0; i < 1024; i++) {
+        const name = 'sample-' + i;
+        skill(path.join(directory, name), name, '🌿'.repeat(220));
+    }
+    for (const operation of [deriveCatalog, checkCatalog, syncCatalog, input => syncCatalog(input, { dryRun: true })]) {
+        assert.throws(() => operation(root), /derived skills-catalog.json exceeds 1 MiB/);
+    }
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.deepEqual(fs.readdirSync(root).filter(name => name.includes('.tmp-')), []);
+});
+
+test('repository discovery enforces the directory budget before opening package bodies', (t) => {
+    const root = fixture(t);
+    fs.mkdirSync(path.join(root, '.agents', 'skills'), { recursive: true });
+    let closed = false;
+    t.mock.method(fs, 'opendirSync', () => ({
+        readSync: () => ({ name: 'item' }),
+        closeSync: () => { closed = true; },
+    }));
+    assert.throws(() => syncCatalog(root), /repository discovery exceeds 16384 entries/);
+    assert.equal(closed, true);
 });
 
 test('global paths validate but traversal and name mismatches do not', () => {

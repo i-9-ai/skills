@@ -8,7 +8,10 @@ const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const LAYOUT = new Set(['repository', 'global']);
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const MAX_SKILL_BYTES = 256 * 1024;
-const MAX_PACKAGES = 256;
+// Even without separators, a 1 MiB manifest cannot contain more entries.
+const MIN_ENTRY_BYTES = Buffer.byteLength('{"name":"a","path":"skills/a","description":"x","tags":[]}');
+export const MAX_CATALOG_ENTRIES = Math.floor(MAX_CATALOG_BYTES / MIN_ENTRY_BYTES);
+const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const MAX_DIRECTORIES = 8192;
 const MAX_DIRECTORY_ENTRIES = 16384;
 const MAX_JSON_DEPTH = 64;
@@ -116,7 +119,7 @@ export function strictJson(bytes, { maxBytes = MAX_CATALOG_BYTES } = {}) {
   return result;
 }
 
-function regularBytes(filename, label, limit, { required = true } = {}) {
+function regularBytes(filename, label, limit, { required = true, budget } = {}) {
   let before;
   try { before = fs.lstatSync(filename, { bigint: true }); } catch (error) {
     if (!required && error.code === 'ENOENT') return null;
@@ -125,22 +128,27 @@ function regularBytes(filename, label, limit, { required = true } = {}) {
   requireCondition(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n,
     `${label} must be one regular, non-linked file`);
   requireCondition(before.size <= BigInt(limit), `${label} exceeds ${limit} bytes`);
+  if (budget) {
+    budget.input -= Number(before.size);
+    requireCondition(budget.input >= 0, 'combined SKILL.md inputs exceed 64 MiB');
+  }
   let descriptor;
   try {
-    descriptor = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    descriptor = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const opened = fs.fstatSync(descriptor, { bigint: true });
     requireCondition(opened.isFile() && opened.nlink === 1n && opened.dev === before.dev && opened.ino === before.ino
       && opened.size === before.size && opened.mtimeNs === before.mtimeNs, `${label} changed before reading`);
-    const bytes = Buffer.alloc(limit + 1); let length = 0;
+    const bytes = Buffer.alloc(Number(opened.size) + 1);
+    let length = 0;
     while (length < bytes.length) {
       const read = fs.readSync(descriptor, bytes, length, bytes.length - length, length);
       if (read === 0) break;
       length += read;
     }
-    requireCondition(length <= limit, `${label} exceeds ${limit} bytes`);
+    requireCondition(length === Number(opened.size), `${label} changed while being read`);
     const after = fs.lstatSync(filename, { bigint: true });
     requireCondition(after.dev === before.dev && after.ino === before.ino && after.size === before.size
-      && after.mtimeNs === before.mtimeNs, `${label} changed while being read`);
+      && after.nlink === 1n && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs, `${label} changed while being read`);
     return bytes.subarray(0, length);
   } finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
 }
@@ -288,8 +296,8 @@ function validateCatalogPath(value, name) {
 export function validateCatalogData(value) {
   exactFields(value, ['schema_version', 'skills'], 'catalog');
   requireCondition(value.schema_version === 1, 'catalog schema_version must be 1');
-  requireCondition(Array.isArray(value.skills) && value.skills.length > 0 && value.skills.length <= MAX_PACKAGES,
-    `catalog must contain between 1 and ${MAX_PACKAGES} skills`);
+  requireCondition(Array.isArray(value.skills) && value.skills.length > 0 && value.skills.length <= MAX_CATALOG_ENTRIES,
+    `catalog must contain between 1 and ${MAX_CATALOG_ENTRIES} skills`);
   const fields = ['name', 'path', 'description', 'tags'];
   const names = new Set(); const paths = new Set();
   for (const entry of value.skills) {
@@ -332,17 +340,21 @@ function readCatalog(config, { required = true } = {}) {
   return { filename: config.output, bytes, value, mode };
 }
 
-function catalogEntry(scanPath, relativeParts, prefix) {
+function catalogEntry(scanPath, relativeParts, prefix, budget) {
   requireCondition(relativeParts.length > 0 && relativeParts.length <= 24
     && relativeParts.every(part => NAME.test(part)), 'skill package path must contain only lowercase ASCII slugs');
   const expectedName = relativeParts.at(-1);
-  const bytes = regularBytes(path.join(scanPath, 'SKILL.md'), `${relativeParts.join('/')}/SKILL.md`, MAX_SKILL_BYTES);
+  const bytes = regularBytes(path.join(scanPath, 'SKILL.md'), `${relativeParts.join('/')}/SKILL.md`, MAX_SKILL_BYTES, { budget });
   const summary = parseSkillSummary(bytes, expectedName);
-  return { name: expectedName, path: `${prefix}/${relativeParts.join('/')}`, description: summary.description, tags: summary.tags };
+  const entry = { name: expectedName, path: `${prefix}/${relativeParts.join('/')}`, description: summary.description, tags: summary.tags };
+  // Stop accumulating metadata when even the compact entries cannot fit.
+  budget.output -= Buffer.byteLength(JSON.stringify(entry));
+  requireCondition(budget.output >= 0, 'derived skills-catalog.json exceeds 1 MiB');
+  return entry;
 }
 
-function discoverRepository(config) {
-  const entries = boundedEntries(config.skillsIdentity.resolved, MAX_PACKAGES + 1, 'repository discovery');
+function discoverRepository(config, budget) {
+  const entries = boundedEntries(config.skillsIdentity.resolved, MAX_DIRECTORY_ENTRIES, 'repository discovery');
   const packages = [];
   for (const entry of entries) {
     requireCondition(!entry.isSymbolicLink(), `${entry.name} must not be a symbolic link`);
@@ -351,8 +363,7 @@ function discoverRepository(config) {
       continue;
     }
     requireCondition(entry.isDirectory(), `${entry.name} must be a package directory`);
-    packages.push(catalogEntry(path.join(config.skillsIdentity.resolved, entry.name), [entry.name], '.agents/skills'));
-    requireCondition(packages.length <= MAX_PACKAGES, `skill directory must contain at most ${MAX_PACKAGES} packages`);
+    packages.push(catalogEntry(path.join(config.skillsIdentity.resolved, entry.name), [entry.name], '.agents/skills', budget));
   }
   return packages;
 }
@@ -390,7 +401,7 @@ function boundedEntries(directory, maximum = MAX_DIRECTORY_ENTRIES, label = 'glo
   return entries.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-function discoverGlobal(config) {
+function discoverGlobal(config, budget) {
   const packages = []; let directories = 0;
   const walk = (directory, relativeParts) => {
     directories += 1;
@@ -401,8 +412,7 @@ function discoverGlobal(config) {
     const skill = entries.find(entry => entry.name === 'SKILL.md');
     if (skill !== undefined) {
       requireCondition(skill.isFile() && !skill.isSymbolicLink(), `${relativeParts.join('/')}/SKILL.md must be a regular file`);
-      packages.push(catalogEntry(directory, relativeParts, 'skills'));
-      requireCondition(packages.length <= MAX_PACKAGES, `skill directory must contain at most ${MAX_PACKAGES} packages`);
+      packages.push(catalogEntry(directory, relativeParts, 'skills', budget));
       const after = fs.lstatSync(directory, { bigint: true });
       requireCondition(after.dev === before.dev && after.ino === before.ino,
         `${relativeParts.join('/')} changed during discovery`);
@@ -426,20 +436,18 @@ function discoverGlobal(config) {
     if (info.isSymbolicLink()) {
       validSlug(entry.name, 'linked skill directory name');
       const target = directAllowedTarget(config, child, entry.name);
-      const value = catalogEntry(target.resolved, [entry.name], 'skills');
+      const value = catalogEntry(target.resolved, [entry.name], 'skills', budget);
       const after = fs.lstatSync(target.resolved, { bigint: true });
-      requireCondition(after.dev === target.info.dev && after.ino === target.info.ino,
+      requireCondition(fs.realpathSync.native(child) === target.resolved
+        && after.dev === target.info.dev && after.ino === target.info.ino,
         `${entry.name} link target changed during discovery`);
       assertDirectoryIdentity(target.allowed, `allowed package root for ${entry.name}`);
       packages.push(value);
-      requireCondition(packages.length <= MAX_PACKAGES, `skill directory must contain at most ${MAX_PACKAGES} packages`);
       continue;
     }
     requireCondition(info.isDirectory(), `${entry.name} must be a package directory or documented host entry`);
     walk(child, [entry.name]);
   }
-  requireCondition(packages.length > 0 && packages.length <= MAX_PACKAGES,
-    `skill directory must contain between 1 and ${MAX_PACKAGES} packages`);
   const names = new Set();
   for (const entry of packages) {
     requireCondition(!names.has(entry.name), `global package name ${entry.name} is ambiguous`);
@@ -448,20 +456,19 @@ function discoverGlobal(config) {
   return packages.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-function discover(config) {
-  assertCollectionStable(config);
-  const packages = config.layout === 'repository' ? discoverRepository(config) : discoverGlobal(config);
-  requireCondition(packages.length > 0 && packages.length <= MAX_PACKAGES,
-    `skill directory must contain between 1 and ${MAX_PACKAGES} packages`);
-  assertCollectionStable(config);
-  return packages;
-}
-
 function desiredCatalog(config) {
-  const skills = discover(config).map(entry => ({
-    name: entry.name, path: entry.path, description: entry.description, tags: entry.tags,
-  }));
-  return validateCatalogData({ schema_version: 1, skills });
+  assertCollectionStable(config);
+  const budget = { input: MAX_INPUT_BYTES, output: MAX_CATALOG_BYTES };
+  const skills = config.layout === 'repository'
+    ? discoverRepository(config, budget)
+    : discoverGlobal(config, budget);
+  requireCondition(skills.length > 0, 'skill directory must contain at least one package');
+  assertCollectionStable(config);
+
+  const value = validateCatalogData({ schema_version: 1, skills });
+  const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+  requireCondition(bytes.length <= MAX_CATALOG_BYTES, 'derived skills-catalog.json exceeds 1 MiB');
+  return { value, bytes };
 }
 
 function difference(current, desired) {
@@ -475,11 +482,9 @@ function difference(current, desired) {
   };
 }
 
-function canonicalBytes(value) { return Buffer.from(`${JSON.stringify(value, null, 2)}\n`); }
-
 /** Derive canonical metadata from package entrypoints without reading or writing a catalog. */
 export function deriveCatalog(input, options = {}) {
-  return desiredCatalog(collectionConfig(input, options));
+  return desiredCatalog(collectionConfig(input, options)).value;
 }
 
 export function inspectCatalog(input, options = {}) {
@@ -489,21 +494,32 @@ export function inspectCatalog(input, options = {}) {
     packages: current.value.skills.length };
 }
 
-export function checkCatalog(input, options = {}) {
+/** One strictly decoded snapshot, compared with the current entrypoints. */
+export function readCheckedCatalog(input, options = {}) {
   const config = collectionConfig(input, options);
   const current = readCatalog(config);
   const desired = desiredCatalog(config);
-  requireCondition(current.bytes.equals(canonicalBytes(desired)),
+  requireCondition(current.bytes.equals(desired.bytes),
     'skills-catalog.json is stale; run sync and inspect the diff');
-  return { schema_version: 1, layout: config.layout, catalog: config.output,
-    packages: desired.skills.length, changed: false, added: [], removed: [], refreshed: [] };
+  return { value: current.value, bytes: current.bytes, layout: config.layout, catalog: config.output };
+}
+
+export function checkCatalog(input, options = {}) {
+  const checked = readCheckedCatalog(input, options);
+  return { schema_version: 1, layout: checked.layout, catalog: checked.catalog,
+    packages: checked.value.skills.length, changed: false, added: [], removed: [], refreshed: [] };
+}
+
+/** Inspect the preimage and derive the exact replacement once, without staging files. */
+export function previewCatalog(input, options = {}) {
+  const config = collectionConfig(input, options);
+  const current = readCatalog(config, { required: false });
+  const { value: desired, bytes: next } = desiredCatalog(config);
+  return { config, current, desired, next };
 }
 
 export function syncCatalog(input, options = {}) {
-  const config = collectionConfig(input, options);
-  const current = readCatalog(config, { required: false });
-  const desired = desiredCatalog(config);
-  const next = canonicalBytes(desired);
+  const { config, current, desired, next } = previewCatalog(input, options);
   const changes = difference(current.value, desired);
   if (options.dryRun === true) return { schema_version: 1, layout: config.layout, catalog: config.output,
     packages: desired.skills.length, changed: !current.bytes?.equals(next), dry_run: true, written: false, ...changes };

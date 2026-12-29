@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { CatalogObservationRepository } from '../../../src/repository/CatalogObservationRepository.ts';
 import { SkillEvidenceService } from '../../../src/service/SkillEvidenceService.ts';
 import { SkillEvidenceDatabaseRepository } from '../../../src/repository/SkillEvidenceDatabaseRepository.ts';
 import {
@@ -100,6 +101,29 @@ test('inactivity uses catalog evidence before until and logical source activity 
         0,
     );
     assert.deepEqual(fs.readFileSync(database), before);
+});
+
+test('one activation statement serves a full catalog without dropping member identities', (t) => {
+    const { database } = fixture(t);
+    const entries = Array.from({ length: 255 }, (_, i) => member('idle-' + i));
+    service.recordCatalog(database, catalog([member(), ...entries]));
+    service.recordLifecycle(database, lifecycle());
+    const connection = new SkillEvidenceDatabaseRepository(database, { readOnly: true });
+    try {
+        const prepare = t.mock.method(connection.database, 'prepare');
+        const report = new CatalogObservationRepository(connection).inactivity({
+            ...period,
+            limit: 100,
+        });
+        assert.equal(report.rows.length, 100);
+        assert.ok(report.rows.every((row) => row.skill.startsWith('idle-')));
+        const probes = prepare.mock.calls.filter(({ arguments: [sql] }) =>
+            sql.includes("event_type='skill.activated'"),
+        );
+        assert.equal(probes.length, 1);
+    } finally {
+        connection.close();
+    }
 });
 
 test('aggregate reset and sync reject dedicated evidence databases without changing history bytes', async (t) => {

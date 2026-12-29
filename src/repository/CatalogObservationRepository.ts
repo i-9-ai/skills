@@ -229,6 +229,9 @@ export class CatalogObservationRepository {
         const query = new SkillEvidenceValidator().query(value, 'inactivity');
         const headers = this.latest(query);
         if (!headers.length) throw new SkillOperationError('catalog_unobserved');
+        const activation = this.connection.database.prepare(
+            "SELECT event_id FROM lifecycle_events WHERE collection=? AND skill=? AND source_key=? AND event_type='skill.activated' AND occurred_at>=? AND occurred_at<? LIMIT 1",
+        );
         const rows = [];
         for (const header of headers) {
             const source: EvidenceSource = JSON.parse(header.source_json);
@@ -239,22 +242,19 @@ export class CatalogObservationRepository {
                     package_path: member.package_path,
                     package_sha256: member.package_sha256,
                 };
-                const active = this.connection.database
-                    .prepare(
-                        "SELECT event_id FROM lifecycle_events WHERE collection=? AND skill=? AND source_key=? AND event_type='skill.activated' AND occurred_at>=? AND occurred_at<? LIMIT 1",
-                    )
-                    .get(
-                        header.collection,
-                        member.skill,
-                        SkillEvidenceContractValidator.sourceKey(selected),
-                        query.from,
-                        query.until,
-                    );
+                const sourceKey = SkillEvidenceContractValidator.sourceKey(selected);
+                const active = activation.get(
+                    header.collection,
+                    member.skill,
+                    sourceKey,
+                    query.from,
+                    query.until,
+                );
                 if (active) continue;
                 rows.push({
                     collection: header.collection,
                     skill: member.skill,
-                    source_key: SkillEvidenceContractValidator.sourceKey(selected),
+                    source_key: sourceKey,
                     active_identity_key: SkillEvidenceContractValidator.identityKey(selected),
                     source: selected,
                     observation_sequence: header.sequence,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { MAX_CATALOG_ENTRIES } from '../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 import { fstatSync } from 'node:fs';
 import { Socket } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
@@ -87,7 +88,7 @@ const tools = [
             properties: {
                 query: { type: 'string', maxLength: 200 },
                 limit: { type: 'integer', minimum: 1, maximum: 50 },
-                offset: { type: 'integer', minimum: 0, maximum: 256 },
+                offset: { type: 'integer', minimum: 0, maximum: MAX_CATALOG_ENTRIES },
             },
             additionalProperties: false,
         },

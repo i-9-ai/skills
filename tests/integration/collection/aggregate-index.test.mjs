@@ -112,6 +112,76 @@ test("aggregate index derives a stable, source-qualified JSON fallback", async t
     assert.deepEqual(await queryAggregateIndex(result.index, { tag: "example", sqliteLoader: unavailableSqlite }), [index.skills[0]]);
 });
 
+test("one large source survives JSON and SQLite lookup, shared names and source history", async t => {
+    const root = fixture(t);
+    const skills = Array.from({ length: 265 }, (_, i) => skill(`item-${String(i).padStart(3, "0")}`));
+    const filename = writeCatalog(path.join(root, "team"), catalog(skills));
+    const shared = { ...skills.at(-1), path: "skills/item-264" };
+    const other = writeCatalog(path.join(root, "other"), catalog([shared]));
+    const owner = source("team", filename);
+
+    for (const format of ["json", "sqlite"]) {
+        const input = { output: path.join(root, format), format };
+        const { index } = await rebuildAggregateIndex({ ...input, sources: [owner] });
+        assert.deepEqual((await readAggregateIndex(index)).skills.map(row => row.name), skills.map(row => row.name));
+
+        const sources = [source("team0", other), source("team-0", other), owner];
+        await syncAggregateIndex({ ...input, sources });
+        const matches = await queryAggregateIndex(index, { name: shared.name });
+        assert.deepEqual(matches.map(row => row.source_id), ["team", "team-0", "team0"]);
+        assert.equal((await new AggregateCatalogRepository().check(index, sources)).matches, true);
+
+        if (format === "sqlite") {
+            const history = await readHistorySummary(index, { sourceId: "team" });
+            assert.deepEqual(history.map(row => [row.previous_skill_count, row.source_skill_count]), [[265, 265], [0, 265]]);
+            const database = new DatabaseSync(index);
+            try {
+                database.exec("UPDATE source_observations SET skill_count = 16385 WHERE source_id = 'team'");
+            } finally { database.close(); }
+            await assert.rejects(() => readHistorySummary(index, { sourceId: "team" }), /invalid source skill count/);
+        }
+    }
+});
+
+test("stored JSON records and SQLite changes revalidate entry fields without trusting the projection", async t => {
+    const root = fixture(t);
+    const filename = writeCatalog(path.join(root, "collection"), catalog([skill("example")]));
+    const input = { sources: [source("team", filename)], output: path.join(root, "out") };
+    const json = await rebuildAggregateIndex({ ...input, format: "json" });
+    const value = JSON.parse(fs.readFileSync(json.index, "utf8"));
+    value.skills[0].path = "skills/../example";
+    fs.writeFileSync(json.index, JSON.stringify(value));
+    await assert.rejects(() => readAggregateIndex(json.index), /safe repository or global/);
+
+    const sqlite = await rebuildAggregateIndex({ ...input, format: "sqlite" });
+    const database = new DatabaseSync(sqlite.index);
+    try {
+        database.prepare("UPDATE skill_changes SET after_json = ?")
+            .run(JSON.stringify({ ...skill("example"), unexpected: true }));
+    } finally { database.close(); }
+    await assert.rejects(() => readSkillChanges(sqlite.index), /unexpected fields/);
+});
+
+test("aggregate ingestion stops at its total budget before reading another source or replacing the index", async t => {
+    const root = fixture(t);
+    const output = path.join(root, "out");
+    const small = writeCatalog(path.join(root, "small"), catalog([skill("single")]));
+    const { index } = await rebuildAggregateIndex({ sources: [source("small", small)], output, format: "json" });
+    const before = fs.readFileSync(index);
+    const batch = writeCatalog(path.join(root, "batch"), catalog(
+        Array.from({ length: 4096 }, (_, i) => skill(`item-${String(i).padStart(4, "0")}`)),
+    ));
+    const sources = Array.from({ length: 4 }, (_, i) => source(`batch-${i}`, batch));
+    sources.push(source("extra", small), source("unread", path.join(root, "missing", "skills-catalog.json")));
+
+    await assert.rejects(() => syncAggregateIndex({ sources, output, format: "json" }), /exceeds 16384 skills/);
+    assert.deepEqual(fs.readFileSync(index), before);
+
+    fs.writeFileSync(batch, Buffer.alloc(1024 * 1024 + 1));
+    await assert.rejects(() => syncAggregateIndex({ sources, output, format: "json" }), /exceeds 1048576 bytes/);
+    assert.deepEqual(fs.readFileSync(index), before);
+});
+
 test("aggregate queries cap results and accept a smaller explicit limit", async t => {
     const root = fixture(t);
     const sources = [];

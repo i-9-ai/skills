@@ -3,8 +3,7 @@ import {
     checkCatalog,
     inspectCatalog,
     syncCatalog,
-    strictJson,
-    validateCatalogData,
+    readCheckedCatalog,
 } from '../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 import { SafeRoot } from '../../.agents/skills/skill-authoring/scripts/lib/filesystem.mjs';
 
@@ -29,13 +28,13 @@ export class CollectionCatalogRepository {
     read(input: CollectionCatalogInput): { value: CollectionCatalogData; bytes: Buffer } {
         const root = new SafeRoot(input.collection);
         try {
-            const bytes = root.readBytes('skills-catalog.json', 1_048_576);
-            const value = validateCatalogData(strictJson(bytes)) as CollectionCatalogData;
-            this.check(input);
-            if (!bytes.equals(root.readBytes('skills-catalog.json', 1_048_576))) {
+            const snapshot = root.inspect('skills-catalog.json');
+            const { value, bytes } = readCheckedCatalog(input.collection, input);
+            root.verifySnapshot(snapshot);
+            if (!bytes || !bytes.equals(root.readBytes('skills-catalog.json', 1_048_576))) {
                 throw new Error('Catalog changed during inspection');
             }
-            return { value, bytes };
+            return { value: value as CollectionCatalogData, bytes };
         } finally {
             root.close();
         }

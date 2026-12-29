@@ -83,11 +83,16 @@ test('standalone catalog index runs documented examples with no writable package
 test('independently bundled catalog decoders accept the same public schema and reject ambiguity', () => {
     const valid = JSON.parse(fs.readFileSync(path.join(PACKAGE, 'examples/alpha/skills-catalog.json'), 'utf8'));
     const global = JSON.parse(fs.readFileSync(path.join(PACKAGE, 'examples/beta/skills-catalog.json'), 'utf8'));
-    for (const value of [valid, global]) {
+    const expanded = { schema_version: 1, skills: Array.from({ length: 265 }, (_, index) => {
+        const name = `item-${String(index).padStart(3, '0')}`;
+        return { ...global.skills[0], name, path: `skills/${name}` };
+    }) };
+    for (const value of [valid, global, expanded]) {
         const bytes = Buffer.from(JSON.stringify(value));
         assert.deepEqual(catalogData(catalogJson(bytes)), indexData(indexJson(bytes)));
     }
     const variants = [
+        { ...expanded, skills: [...expanded.skills, expanded.skills.at(-1)] },
         { ...valid, extra: true },
         { ...valid, schema_version: 2 },
         { ...valid, skills: [] },

@@ -87,6 +87,7 @@ export class InstalledSkillRepository {
                 throw new SkillOperationError('catalog_unavailable');
             }
 
+            const catalogDigest = digest(checked.bytes);
             return read(root, {
                 skills: checked.value.skills,
                 provenance: {
@@ -94,10 +95,10 @@ export class InstalledSkillRepository {
                     package_name: '@i-9.ai/skills',
                     package_version: version,
                     repository: 'https://github.com/i-9-ai/skills',
-                    catalog_sha256: digest(checked.bytes),
+                    catalog_sha256: catalogDigest,
                     ...new BuildSourceReceiptRepository(this.configuration).read(
                         version,
-                        digest(checked.bytes),
+                        catalogDigest,
                     ),
                 },
             });

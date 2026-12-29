@@ -6,7 +6,9 @@ An aggregate index combines explicit repository `skills-catalog.json` files for 
 
 ## Inputs and bounds
 
-Pass one or more sources as `source-id=catalog-file`. A source ID is the stable lowercase slug selected by the caller; it is the logical collection-root reference retained in the index. The helper reads only the named `skills-catalog.json` file, which must be a bounded regular non-linked file and satisfy catalog schema version 1. It accepts at most 64 sources and 16,384 indexed skills in total.
+Pass one or more sources as `source-id=catalog-file`. Choose a stable lowercase slug as the logical collection reference. Each `skills-catalog.json` must be a regular, non-linked schema version 1 file of at most 1 MiB.
+
+Combine up to 64 sources and 16,384 skills in total. A single source can contribute more than 256 skills. Equal names under different source IDs count separately. The first source that exceeds the shared budget stops ingestion before any index replacement. Upgrade older index readers before syncing expanded catalogs.
 
 The generated inventory records retain only the source ID, a logical `source-id/skills-catalog.json` reference, the SHA-256 digest of the catalog bytes, and validated catalog skill fields. SQLite history records a canonical UTC observation timestamp, the prior and current source digest and skill count, and normalized before/after skill metadata for additions, changes, and removals. Evolution events retain caller-supplied logical package identities, revisions, file digests, structured state, evidence references, validation summaries, snapshot references, rollback instructions, verified rollback-artifact digests, and an explicit link/worktree map. The helper never stores a source catalog's absolute path, prompt, package body, secret, or telemetry payload. Evolution state may contain caller-local paths because it is a local operational ledger; keep the database outside published repositories.
 

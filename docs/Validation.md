@@ -17,6 +17,26 @@ git diff --check
 
 Run against an owned checkout that remains stable throughout validation. Unsafe entries and detected changes are rejected; these checks are not a sandbox against concurrent adversarial mutation. Do not run candidate scripts or allow other writers to mutate the selected package while checking it.
 
+## Catalog capacity
+
+A catalog must be nonempty, sorted, unambiguous and at most 1 MiB in UTF-8.
+The writer checks formatted output before staging and bounds input at 256 KiB
+per entrypoint and 64 MiB overall, including approved package links. Readers
+that enforce the old 256-package ceiling need updating before consuming a
+larger catalog. The JSON Schema describes shape. The portable reader also
+checks bytes, duplicate keys, path identity and ordering.
+
+The aggregate index supports 64 sources and 16,384 entries in total.
+A session scans entrypoints independently and reports incomplete discovery
+when its own budget is reached. Maintenance inspects complete package trees
+and keeps a separate 256-package limit. A successful catalog check alone
+does not establish installation, activation or full maintenance coverage.
+
+To measure check and discovery costs, run `node tests/performance/catalog-profile.mjs`
+after `npm ci`. It creates isolated packages and reports input bytes, median
+times and explicit refusals. Compare the same script on both revisions.
+Only compare timings for completed operations on equivalent inputs.
+
 ## Collection checks and limits
 
 The pinned official validator checks its implemented frontmatter and naming

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { MAX_CATALOG_ENTRIES } from '../../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -176,6 +177,27 @@ test('installed MCP preserves a leading UTF-8 BOM in returned resource provenanc
     assert.deepEqual(snapshot(target.root), before);
 });
 
+test('installed search follows the returned next offset past 256 entries', (t) => {
+    const target = catalogFixture(t, { runtime: true });
+    for (let i = 0; i < 265; i++) {
+        target.skill('item-' + String(i).padStart(3, '0'), 'Large collection');
+    }
+    target.sync();
+    const page = (offset) =>
+        successful(
+            run(target, [
+                call('skill_catalog_search', { query: 'Large collection', offset, limit: 20 }),
+            ])[1],
+        );
+    const first = page(240);
+    assert.equal(first.next_offset, 260);
+    const last = page(first.next_offset);
+    assert.equal(last.total, 265);
+    assert.equal(last.skills.length, 5);
+    assert.equal(last.skills.at(-1).name, 'item-264');
+    assert.equal(last.next_offset, null);
+});
+
 test('a clean installed MCP discovers and reads only its bundled catalog without DATA or state writes', (t) => {
     const target = catalogFixture(t, { runtime: true });
     const before = snapshot(target.root);
@@ -199,7 +221,10 @@ test('a clean installed MCP discovers and reads only its bundled catalog without
     }
     assert.equal(listed.skill_catalog_search.inputSchema.properties.query.maxLength, 200);
     assert.equal(listed.skill_catalog_search.inputSchema.properties.limit.maximum, 50);
-    assert.equal(listed.skill_catalog_search.inputSchema.properties.offset.maximum, 256);
+    assert.equal(
+        listed.skill_catalog_search.inputSchema.properties.offset.maximum,
+        MAX_CATALOG_ENTRIES,
+    );
     assert.equal(listed.skill_catalog_overview.inputSchema.properties.max_entries.maximum, 24);
     const search = successful(rows[2]);
     assert.deepEqual(

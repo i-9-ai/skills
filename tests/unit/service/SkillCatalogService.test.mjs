@@ -56,6 +56,19 @@ test('installed catalog searches literal metadata with deterministic, truthful p
     assert.deepEqual(snapshot(target.root), before);
 });
 
+test('an installed read rechecks the exact manifest after discovery without a third read', (t) => {
+    const target = catalogFixture(t);
+    const path = join(target.installed, 'skills-catalog.json');
+    const open = fs.openSync;
+    let reads = 0;
+    t.mock.method(fs, 'openSync', (filename, ...args) => {
+        if (filename === path) reads++;
+        return open(filename, ...args);
+    });
+    assert.equal(service(target).search().total, 3);
+    assert.equal(reads, 2);
+});
+
 test('installed provenance distinguishes content digests from unverified version and Git metadata', (t) => {
     const target = catalogFixture(t);
     const manifest = JSON.parse(fs.readFileSync(join(target.installed, 'package.json'), 'utf8'));
@@ -164,7 +177,7 @@ const invalidQueries = {
         { limit: 51 },
         { limit: 1.5 },
         { offset: -1 },
-        { offset: 257 },
+        { offset: Number.MAX_SAFE_INTEGER },
         { offset: '1' },
         { extra: 'private-request-sentinel' },
     ],

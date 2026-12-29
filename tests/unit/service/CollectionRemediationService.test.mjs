@@ -110,12 +110,33 @@ test('malformed catalog bytes remain untouched with a review handoff and no supp
     const plan = target.plan();
     assert.deepEqual(plan.operations, []);
     assert.ok(plan.handoffs.some((item) => item.code === 'catalog_malformed'));
+    assert.ok(!plan.handoffs.some((item) => item.code === 'catalog_derivation'));
     const result = new CollectionRemediationService().evolve(target.selection, plan, {
         apply: true,
         snapshotStore: target.store,
     });
     assert.equal(result.status, 'unchanged');
     assert.deepEqual(inventory(target.root), before);
+});
+
+test('an audit refuses a changed manifest between inventory and catalog preview', (t) => {
+    const target = maintenanceFixture(t, { catalog: 'current' });
+    const original = fs.readFileSync(target.catalogFile);
+    const open = fs.openSync;
+    let reads = 0;
+    t.mock.method(fs, 'openSync', (name, ...args) => {
+        if (name === target.catalogFile && ++reads === 2) {
+            fs.appendFileSync(name, '\n');
+        }
+        return open(name, ...args);
+    });
+    const audit = target.audit();
+    assert.equal(audit.catalog.status, 'unavailable');
+    assert.equal(audit.catalog.expected_after_sha256, null);
+    assert.deepEqual(
+        fs.readFileSync(target.catalogFile),
+        Buffer.concat([original, Buffer.from('\n')]),
+    );
 });
 
 test('a legacy catalog conflict prevents a false clean audit even when canonical bytes are fresh', (t) => {

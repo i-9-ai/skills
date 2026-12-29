@@ -26,7 +26,7 @@ separate from the closed catalog schema.
 A catalog contains `schema_version` and `skills`. Each skill has only `name`,
 `path`, `description` and `tags`. It follows the existing
 [catalog schema](https://github.com/i-9-ai/skills/blob/main/.agents/skills/skills-catalog/assets/skills-catalog.schema.json):
-1–256 sorted unique packages, a description of at most 220 characters, bounded
+one or more sorted unique packages in up to 1 MiB of UTF-8 JSON, a description of at most 220 characters, bounded
 sorted distinct tags, and supported repository/global package paths matching
 the skill name. Do not put owner, license or arbitrary module fields into it.
 

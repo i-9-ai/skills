@@ -50,6 +50,11 @@ node "<installed-skill>/scripts/catalog_tools.mjs" sync "<global-collection-root
 
 The explicit root is the parent of the selected skill directory and the sole output directory. `inspect` and `check` are read-only; `sync --dry-run` derives the proposed catalog without creating an output or temporary file. `sync` atomically replaces only `<root>/skills-catalog.json`. Global package links must resolve to same-named direct children of an allowed package root; repeat `--allow-package-link-root` for more than one trusted source. The helper rejects linked collection roots, nested links, linked or hard-linked catalog files, non-regular package entrypoints, invalid frontmatter, and inputs above its documented bounds. It does not depend on another installed skill package.
 
+Check capacity before syncing. The complete, formatted JSON must fit in 1 MiB.
+The helper reads at most 256 KiB per entrypoint and 64 MiB in total. Upgrade
+readers that enforce a 256-package limit before sharing a larger catalog.
+Keep the existing manifest intact on failure and resolve the reported cause.
+
 ## Output and boundaries
 
 Return the catalog path, schema version, package count, and concrete changes or mismatches. An absent package directory is evidence for an orphaned catalog entry, not authorization to delete the package elsewhere. A lifecycle decision, package rename, installation, publication, or source edit requires its own output and is not performed by this skill.

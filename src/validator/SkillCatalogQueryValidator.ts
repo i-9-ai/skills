@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { MAX_CATALOG_ENTRIES } from '../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 import {
     relativeParts,
     validSlug,
@@ -26,7 +27,7 @@ export class SkillCatalogQueryValidator {
         return {
             query,
             limit: this.integer(input.limit, 20, 1, 50),
-            offset: this.integer(input.offset, 0, 0, 256),
+            offset: this.integer(input.offset, 0, 0, MAX_CATALOG_ENTRIES),
         };
     }
 

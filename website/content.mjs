@@ -171,7 +171,8 @@ export const messages = {
             pluginBody: 'Skills, session hook and catalog MCP. Requires Codex CLI and Node.js 24+.',
             pluginLink: 'Desktop, updates and removal',
             toolkit: 'Toolkit CLI',
-            toolkitBody: 'Run catalog and skill management commands with Node.js 24+.',
+            toolkitBody:
+                'Check larger catalogs and browse results a page at a time with Node.js 24+.',
             toolkitGit:
                 'Git-source preview: requires Git and preparation dependencies. Registry availability is not claimed here.',
             toolkitRegistry:
@@ -334,7 +335,8 @@ export const messages = {
             pluginBody: 'Skills, hook de sessão e MCP do catálogo. Requer Codex CLI e Node.js 24+.',
             pluginLink: 'Desktop, atualizações e remoção',
             toolkit: 'CLI do toolkit',
-            toolkitBody: 'Execute comandos de catálogo e gestão de skills com Node.js 24+.',
+            toolkitBody:
+                'Valide catálogos maiores e consulte os resultados por página com Node.js 24+.',
             toolkitGit:
                 'Prévia por código Git: requer Git e dependências de preparação. Não afirmamos disponibilidade no registro aqui.',
             toolkitRegistry:
@@ -502,7 +504,8 @@ export const messages = {
                 'Skills, hook de sesión y MCP del catálogo. Requiere Codex CLI y Node.js 24+.',
             pluginLink: 'Desktop, actualizaciones y eliminación',
             toolkit: 'CLI del toolkit',
-            toolkitBody: 'Ejecuta comandos de catálogo y gestión de skills con Node.js 24+.',
+            toolkitBody:
+                'Valida catálogos más grandes y consulta los resultados por página con Node.js 24+.',
             toolkitGit:
                 'Vista previa desde código Git: requiere Git y dependencias de preparación. No afirmamos disponibilidad en el registro aquí.',
             toolkitRegistry:
