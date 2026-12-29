@@ -162,6 +162,38 @@ test("stored JSON records and SQLite changes revalidate entry fields without tru
     await assert.rejects(() => readSkillChanges(sqlite.index), /unexpected fields/);
 });
 
+test("persisted sources must each fit in 1 MiB before reading or recording history", async t => {
+    const root = fixture(t);
+    const entries = Array.from({ length: 1200 }, (_, i) => skill(`item-${String(i).padStart(4, "0")}`));
+    const filename = writeCatalog(path.join(root, "owner"), catalog(entries));
+    const description = "🌿".repeat(220);
+    const large = entries.map(entry => ({ ...entry, description }));
+    assert.ok(Buffer.byteLength(JSON.stringify(catalog(large))) > 1024 * 1024);
+    const half = writeCatalog(path.join(root, "half"), catalog(large.slice(0, 600)));
+    const sources = [source("alpha", half), source("beta", half), source("owner", filename)];
+
+    for (const format of ["json", "sqlite"]) {
+        const options = { sources, format, output: path.join(root, format) };
+        const { index } = await rebuildAggregateIndex(options);
+        const valid = await readAggregateIndex(index);
+        assert.equal(valid.skills.length, 2400);
+
+        if (format === "json") {
+            for (const row of valid.skills) row.description = description;
+            fs.writeFileSync(index, JSON.stringify(valid));
+        } else {
+            const database = new DatabaseSync(index);
+            try { database.prepare("UPDATE skills SET description = ? WHERE source_id = 'owner'").run(description); }
+            finally { database.close(); }
+        }
+
+        const before = fs.readFileSync(index);
+        await assert.rejects(() => readAggregateIndex(index), /source owner exceeds/);
+        if (format === "sqlite") await assert.rejects(() => syncAggregateIndex(options), /source owner exceeds/);
+        assert.deepEqual(fs.readFileSync(index), before);
+    }
+});
+
 test("aggregate ingestion stops at its total budget before reading another source or replacing the index", async t => {
     const root = fixture(t);
     const output = path.join(root, "out");

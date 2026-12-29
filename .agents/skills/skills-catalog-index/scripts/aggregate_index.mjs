@@ -700,7 +700,10 @@ function validateIndex(value) {
     requireCondition(Number.isInteger(source.skill_count) && source.skill_count >= 1 && source.skill_count <= MAX_TOTAL_SKILLS, "aggregate source has invalid skill count");
   }
   requireCondition(value.skills.length <= MAX_TOTAL_SKILLS, "aggregate index has too many skills");
+  // A stored projection must fit its source file even with all optional whitespace removed.
+  const envelopeBytes = Buffer.byteLength('{"schema_version":1,"skills":[]}');
   let previous = ""; const count = new Map();
+  let sourceBytes = 0;
   for (const skill of value.skills) {
     requireCondition(skill && typeof skill === "object" && Object.keys(skill).length === 5, "aggregate skill has unexpected fields");
     const { source_id, ...entry } = skill;
@@ -709,7 +712,10 @@ function validateIndex(value) {
     catch (error) { throw new AggregateIndexError(`aggregate skill is invalid: ${error.message}`); }
     const key = skillKey(skill);
     requireCondition(key > previous, "aggregate skills must be distinct and sorted"); previous = key;
-    count.set(source_id, (count.get(source_id) ?? 0) + 1);
+    const prior = count.get(source_id) ?? 0;
+    sourceBytes = (prior === 0 ? envelopeBytes : sourceBytes + 1) + Buffer.byteLength(JSON.stringify(entry));
+    requireCondition(sourceBytes <= MAX_CATALOG_BYTES, `aggregate source ${source_id} exceeds ${MAX_CATALOG_BYTES} bytes`);
+    count.set(source_id, prior + 1);
   }
   for (const source of value.sources) requireCondition(count.get(source.id) === source.skill_count, "aggregate source skill count disagrees with skills");
   return value;
