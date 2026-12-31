@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.3.0
+
+### Minor Changes
+
+- [#123](https://github.com/i-9-ai/skills/pull/123) [`4989a47`](https://github.com/i-9-ai/skills/commit/4989a473576a9740d9f0c80f05300ea889786581) Thanks [@coisa](https://github.com/coisa)! - Show source counts, read-only availability and a History tab in the optional
+  local skill panel. Compare saved revision pairs, reported file coverage and
+  decision receipts. An unreadable decision no longer hides unrelated proposals.
+  Keep a proposal for later or explicitly reject it through
+  the app-only `skill_panel_reject` tool without changing the skill. Use one
+  compatible writer per store because older versions ignore rejection receipts.
+  Application and recovery still require separate exact approval. The panel only
+  edits SKILL.md and does not run behavioral evaluations or enable telemetry.
+
+- [#124](https://github.com/i-9-ai/skills/pull/124) [`9bbe2d1`](https://github.com/i-9-ai/skills/commit/9bbe2d1182f1dd324716d7fb32ab30297230ad5e) Thanks [@coisa](https://github.com/coisa)! - Add optional `--panel-evidence-db` to `mcp serve` and `plugin prepare`.
+  History can query observed reads by label, skill and period and compare
+  quality receipts with the inspected package content using `skill_panel_evidence`.
+  App visibility is a hint to the host. Any connected client can request the
+  summaries when configured. The panel stays disconnected by default.
+  Queries never create or migrate storage, enable hooks or approve changes.
+
+### Patch Changes
+
+- [#127](https://github.com/i-9-ai/skills/pull/127) [`85a030c`](https://github.com/i-9-ai/skills/commit/85a030cc002ae024b27b672f4140a812552882b4) Thanks [@coisa](https://github.com/coisa)! - Accept trailing comments after single- and double-quoted frontmatter values during catalog sync and check. Preserve hashes and escaped quotes inside the value and reject unterminated strings.
+
+- [#131](https://github.com/i-9-ai/skills/pull/131) [`2e0d40b`](https://github.com/i-9-ai/skills/commit/2e0d40b763f05125790e016c63b9b223226461af) Thanks [@coisa](https://github.com/coisa)! - Point readers to the release workflow and package.json for the current Changesets action revisions and CLI version. The dated rehearsal record and publication settings are unchanged.
+
+- [#114](https://github.com/i-9-ai/skills/pull/114) [`fefd482`](https://github.com/i-9-ai/skills/commit/fefd482b8a9f3077081b2a07c4233131446a8f5a) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update npm dependencies in the root manifest and lockfile (Dependabot PR [#114](https://github.com/i-9-ai/skills/issues/114)).
+
+- [#122](https://github.com/i-9-ai/skills/pull/122) [`068d736`](https://github.com/i-9-ai/skills/commit/068d73607ac29c986d3366822f59ffe64f33f0e0) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update npm dependencies in the root manifest and lockfile (Dependabot PR [#122](https://github.com/i-9-ai/skills/issues/122)).
+
+- [#134](https://github.com/i-9-ai/skills/pull/134) [`58a3cec`](https://github.com/i-9-ai/skills/commit/58a3ceca54d25f2bb9e3e13af17776990c97e22c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update npm dependencies in the root manifest and lockfile (Dependabot PR [#134](https://github.com/i-9-ai/skills/issues/134)).
+
+- [#120](https://github.com/i-9-ai/skills/pull/120) [`ba6291a`](https://github.com/i-9-ai/skills/commit/ba6291adb5b96288f6447476b90f3fbb7ec0b402) Thanks [@coisa](https://github.com/coisa)! - Add missing Changesets to supported Dependabot pull requests after release-note validation. npm updates receive a patch note; GitHub Actions-only updates receive an empty Changeset. Preserve existing notes and reject stale or unsupported branches without executing contribution code. GitHub may require approval before CI runs on the generated commit.
+
+- [#117](https://github.com/i-9-ai/skills/pull/117) [`ff75615`](https://github.com/i-9-ai/skills/commit/ff75615d0bb398514af63be75b60fc0707362b11) Thanks [@coisa](https://github.com/coisa)! - Document the repository's six workflow resilience cases for `skill-authoring`
+  and `skills-refactoring`. Use `i9-skills benchmark prepare --suite
+  benchmarks/behavioral/resilience-suite.json --skills-root .agents/skills
+  --output ../skill-workflow-resilience-v1` from the source checkout to freeze
+  the fixtures and criteria for temporary read failures, existing approvals, and
+  deliberate access blocks. The suite is available in the source repository.
+  Preparation freezes inputs for external execution and produces no measured
+  agent results.
+
+- [#129](https://github.com/i-9-ai/skills/pull/129) [`e1b58ed`](https://github.com/i-9-ai/skills/commit/e1b58ed2cb658fc029623469c9e3ae54d9674344) Thanks [@coisa](https://github.com/coisa)! - Resolve the build compiler through TypeScript's declared `tsc` binary and explicitly load Node types, allowing Git-source preparation with TypeScript packages that restrict subpath exports. Keep installed observer test fixtures limited to production dependencies while preserving runtime asset bounds and rejection tests. This does not update the pinned compiler or publish a release.
+
 ## 1.2.0
 
 ### Minor Changes
