@@ -828,3 +828,28 @@ test('installed SessionStart checks the full global inventory without extending 
     assert.deepEqual(maintenance('sync').refreshed, ['a-guide']);
     assert.match(context(invoke(), 'codex'), /New metadata/);
 });
+
+test('a rejected global catalog cannot reappear through another discovery root or child', (t) => {
+    const target = fixture(t);
+    const collection = dirname(target.globalSkills);
+    const args = ['--host', 'codex', '--checked-global-catalog', collection];
+    const check = () => {
+        const view = context(run(target, 'codex', session(target), { args }), 'codex');
+        assert.match(view, /Global coverage omitted/);
+        assert.match(view, /plugin-guide \[plugin\]/);
+        assert.doesNotMatch(view, /global-guide|other-global/);
+    };
+    skill(join(target.globalSkills, 'nested'), 'other-global');
+    fs.symlinkSync(dirname(target.globalSkill), join(target.projectSkills, 'linked-guide'));
+    check();
+    fs.renameSync(target.projectSkills, join(target.root, 'saved'));
+    for (const directory of [
+        collection,
+        target.globalSkills,
+        join(target.globalSkills, 'nested'),
+    ]) {
+        fs.symlinkSync(directory, target.projectSkills);
+        check();
+        fs.unlinkSync(target.projectSkills);
+    }
+});

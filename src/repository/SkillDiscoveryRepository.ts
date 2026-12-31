@@ -9,7 +9,7 @@ import {
     readSync,
     realpathSync,
 } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { CollectionCatalogRepository } from './CollectionCatalogRepository.ts';
 import type { CollectionCatalogInput } from './CollectionCatalogRepository.ts';
 import { YamlFrontmatterValidator } from '../validator/YamlFrontmatterValidator.ts';
@@ -53,17 +53,26 @@ export class SkillDiscoveryRepository {
         const skills = new Map<string, SkillSummary>();
         const warnings: string[] = [];
 
-        const selected = checkedGlobal
-            ? sources.filter(
-                  (s) =>
-                      s.label !== 'global' &&
-                      !this.sameDirectory(s.directory, join(checkedGlobal.collection, 'skills')),
-              )
-            : sources;
+        const excluded = new Set<string>();
+        if (checkedGlobal) {
+            for (const directory of [
+                join(checkedGlobal.collection, 'skills'),
+                ...(checkedGlobal.allowPackageLinkRoots ?? []),
+                ...(checkedGlobal.allowEntrypoints ?? []).map((file) => dirname(file)),
+            ]) {
+                excluded.add(resolve(directory));
+                try {
+                    excluded.add(realpathSync.native(directory));
+                } catch {
+                    // Missing approved paths are reported by the checked reader.
+                }
+            }
+        }
+        const selected = checkedGlobal ? sources.filter((s) => s.label !== 'global') : sources;
         const labels = new Set(selected.map((source) => source.label));
         for (const source of selected) {
             try {
-                this.readSource(source, skills, warnings);
+                this.readSource(source, skills, warnings, excluded);
             } catch {
                 warnings.push(
                     `${source.label}: discovery incomplete; directory unavailable or limit reached.`,
@@ -110,12 +119,13 @@ export class SkillDiscoveryRepository {
         };
     }
 
-    private sameDirectory(directory: string, checked: string): boolean {
-        if (resolve(directory) === checked) return true;
-        try {
-            return realpathSync.native(directory) === realpathSync.native(checked);
-        } catch {
-            return false;
+    private excluded(directory: string, roots: Set<string>): boolean {
+        if (roots.size === 0) return false;
+        for (;;) {
+            if (roots.has(directory)) return true;
+            const parent = dirname(directory);
+            if (parent === directory) return false;
+            directory = parent;
         }
     }
 
@@ -128,6 +138,7 @@ export class SkillDiscoveryRepository {
         source: CollectionSource,
         skills: Map<string, SkillSummary>,
         warnings: string[],
+        excluded: Set<string>,
     ): void {
         let root: string;
 
@@ -138,6 +149,7 @@ export class SkillDiscoveryRepository {
             throw error;
         }
 
+        if (this.excluded(root, excluded)) return;
         const pending = [{ directory: root, depth: 0 }];
         const visited = new Set<string>();
         let entries = 0;
@@ -175,6 +187,7 @@ export class SkillDiscoveryRepository {
                         continue;
                     }
 
+                    if (this.excluded(canonical, excluded)) continue;
                     if (!lstatSync(canonical).isDirectory()) continue;
                     if (canonical.split(sep).includes('.system')) continue;
 

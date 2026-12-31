@@ -163,3 +163,59 @@ test('the checked inventory retains 98 tail-only triggers and exclusions under t
     }
     assert.equal(search.search({query:'unknown-tail'}).total,0);
 });
+
+test('the last ACL query cannot mask replacement of an owner, vendor source or destination', t => {
+    const {collection,manifest,target,source,options,write} = fixture(t);
+    const before = fs.readFileSync(manifest);
+    write(target,'First update.');
+    const original = childProcess.spawnSync;
+    for (const file of [target,source,manifest]) {
+        let changed = false;
+        const stub = t.mock.method(childProcess,'spawnSync', (...args) => {
+            if (!changed && fs.readdirSync(collection).some(name=>name.startsWith('.skills-catalog.json.tmp-'))) {
+                changed = true;
+                fs.writeFileSync(file+'.replacement',file===manifest ? 'concurrent edit' : fs.readFileSync(file));
+                fs.renameSync(file+'.replacement',file);
+            }
+            return original(...args);
+        });
+        assert.throws(() => syncCatalog(collection,options),/changed/);
+        stub.mock.restore();
+        assert.equal(changed,true);
+        assert.deepEqual(fs.readFileSync(manifest),file===manifest ? Buffer.from('concurrent edit') : before);
+        assert.deepEqual(fs.readdirSync(collection).sort(),['skills','skills-catalog.json']);
+    }
+});
+
+test('a failure after publication reports replacement and does not hide the postimage', t => {
+    const {collection,manifest,target,options,write} = fixture(t);
+    write(target,'First update.');
+    const rename = fs.renameSync;
+    t.mock.method(fs,'renameSync',(from,to)=>{
+        rename(from,to);
+        write(target,'Concurrent update.');
+    });
+    assert.throws(()=>syncCatalog(collection,options),/was replaced but verification failed/);
+    assert.match(fs.readFileSync(manifest,'utf8'),/First update/);
+    assert.throws(()=>checkCatalog(collection,options),/stale/);
+});
+
+test('a different file at the staging name is never published or unlinked', t => {
+    const {collection,manifest,target,options,write} = fixture(t);
+    const before = fs.readFileSync(manifest);
+    write(target,'First update.');
+    let staged;
+    const original = childProcess.spawnSync;
+    t.mock.method(childProcess, 'spawnSync', (...args) => {
+        const name = fs.readdirSync(collection).find(entry=>entry.startsWith('.skills-catalog.json.tmp-'));
+        if (name && !staged) {
+            staged = join(collection,name);
+            fs.writeFileSync(staged+'.new','unrelated');
+            fs.renameSync(staged+'.new',staged);
+        }
+        return original(...args);
+    });
+    assert.throws(()=>syncCatalog(collection,options),/changed/);
+    assert.deepEqual(fs.readFileSync(manifest),before);
+    assert.equal(fs.readFileSync(staged,'utf8'),'unrelated');
+});

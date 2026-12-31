@@ -55,7 +55,7 @@ For a reviewed set of direct package links, add `--expect-link-set-sha256 DIGEST
 Keep the full global description up to 1,024 Unicode code points. Repository descriptions remain limited to 220. Upgrade all readers before writing expanded version 1 catalogs. Check capacity before syncing. The complete, formatted JSON must fit in 1 MiB.
 The helper reads at most 256 KiB per entrypoint and 64 MiB in total. Upgrade
 readers that enforce a 256-package limit before sharing a larger catalog.
-Keep the existing manifest intact on failure and resolve the reported cause.
+A failed preflight leaves the existing manifest intact. If verification fails after replacement, inspect the postimage before recovery.
 
 ## Output and boundaries
 

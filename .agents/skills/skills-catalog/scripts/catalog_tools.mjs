@@ -492,13 +492,15 @@ function boundedEntries(directory, maximum = MAX_DIRECTORY_ENTRIES, label = 'glo
 
 // A mode check alone misses extended ACLs on macOS. Inspect metadata only,
 // with a fixed system binary and no shell, inherited flags or locale settings.
-function assertOwnerAccess(files, config) {
-  const uid = process.getuid();
+function ownerSnapshot(files, config) {
+  const uid = BigInt(process.getuid());
   const identities = [];
+  const transaction = [];
   for (const file of files) {
     const info = fs.lstatSync(file, { bigint: true });
-    requireCondition(info.uid === BigInt(uid) && (info.isSymbolicLink() || !(info.mode & 0o022n)),
+    requireCondition(info.uid === uid && (info.isSymbolicLink() || !(info.mode & 0o022n)),
       'linked source requires owner-only writers');
+    transaction.push(info.dev, info.ino, info.ctimeNs, info.size);
     // Staging changes the output directory, and replacement changes the output itself.
     if (file !== config.output && file !== config.root) {
       identities.push(info.dev, info.ino, info.ctimeNs, info.size);
@@ -507,6 +509,11 @@ function assertOwnerAccess(files, config) {
   const snapshot = identities.join('/');
   config.sourceIdentity ??= snapshot;
   requireCondition(config.sourceIdentity === snapshot, 'linked source changed during catalog operation');
+  return transaction.join('/');
+}
+
+function assertOwnerAccess(files, config) {
+  const before = ownerSnapshot(files, config);
   const flags = process.platform === 'darwin' ? '-ldne' : '-ldn';
   const result = childProcess.spawnSync('/bin/ls', [flags, ...files], {
     env: { LC_ALL: 'C' }, encoding: 'utf8', timeout: 2000, maxBuffer: 1024 * 1024,
@@ -515,6 +522,7 @@ function assertOwnerAccess(files, config) {
   requireCondition(result.status === 0 && !result.stderr && rows?.length === files.length
     && rows.every(row => /^[-dl][rwxStTs-]{9}[@.]?\s/u.test(row)),
     'linked source ACL unavailable or extended permissions present');
+  requireCondition(before === ownerSnapshot(files, config), 'catalog paths changed during ACL check');
 }
 
 function entrypointIdentity(link, target) {
@@ -616,7 +624,7 @@ function discoverGlobal(config, budget) {
 }
 
 function desiredCatalog(config) {
-  assertCollectionStable(config, false);
+  assertCollectionStable(config, config.sourceIdentity === undefined);
   const budget = { input: MAX_INPUT_BYTES, output: MAX_CATALOG_BYTES, packagePaths: new Map() };
   const skills = config.layout === 'repository'
     ? discoverRepository(config, budget)
@@ -686,16 +694,21 @@ export function syncCatalog(input, options = {}) {
     packages: desired.skills.length, changed: false, ...changes };
   const temporary = path.join(config.root, `.skills-catalog.json.tmp-${process.pid}-${Date.now()}`);
   requireCondition(path.dirname(temporary) === config.root, 'temporary catalog escaped the collection root');
-  let descriptor; let created = false;
+  let descriptor; let staged; let replaced = false;
   try {
     assertCollectionStable(config, false);
     descriptor = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL
       | fs.constants.O_NOFOLLOW, 0o600);
-    created = true;
+    staged = fs.fstatSync(descriptor, { bigint: true });
     fs.writeFileSync(descriptor, next);
     fs.fchmodSync(descriptor, current.mode ?? 0o644);
     fs.fsyncSync(descriptor);
+    staged = fs.fstatSync(descriptor, { bigint: true });
     fs.closeSync(descriptor); descriptor = undefined;
+    assertCollectionStable(config);
+    const observedStage = fs.lstatSync(temporary, { bigint: true });
+    requireCondition(staged.dev === observedStage.dev && staged.ino === observedStage.ino
+      && staged.ctimeNs === observedStage.ctimeNs, 'temporary catalog identity changed before replacement');
     requireCondition(regularBytes(temporary, 'temporary skills catalog', MAX_CATALOG_BYTES).equals(next),
       'temporary skills catalog changed before replacement');
     const observed = regularBytes(current.filename, 'skills-catalog.json', MAX_CATALOG_BYTES, { required: false });
@@ -705,16 +718,24 @@ export function syncCatalog(input, options = {}) {
     requireCondition((observed === null && current.mode === null)
       || (observed !== null && (fs.lstatSync(current.filename).mode & 0o777) === current.mode),
     'skills-catalog.json permissions changed before replacement');
-    assertCollectionStable(config);
+    assertCollectionStable(config, false);
     fs.renameSync(temporary, current.filename);
+    replaced = true;
     requireCondition(regularBytes(current.filename, 'skills-catalog.json', MAX_CATALOG_BYTES).equals(next),
       'skills-catalog.json changed during replacement');
     assertCollectionStable(config);
     const directory = fs.openSync(config.root, fs.constants.O_RDONLY);
     try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+  } catch (error) {
+    if (replaced)
+      throw new CatalogError('catalog was replaced but verification failed; stop and inspect before recovery');
+    throw error;
   } finally {
     if (descriptor !== undefined) fs.closeSync(descriptor);
-    if (created) try { fs.unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (staged && !replaced) {
+      const remaining = fs.lstatSync(temporary, { bigint: true, throwIfNoEntry: false });
+      if (remaining?.dev === staged.dev && remaining.ino === staged.ino) fs.unlinkSync(temporary);
+    }
   }
   return { schema_version: 1, layout: config.layout, catalog: config.output,
     packages: desired.skills.length, changed: true, ...changes };
