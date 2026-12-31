@@ -140,10 +140,12 @@ export class SkillDiscoveryRepository {
         warnings: string[],
         excluded: Set<string>,
     ): void {
+        // Match the checked root's physical casing even on case-insensitive volumes.
+        const canonicalize = excluded.size ? realpathSync.native : realpathSync;
         let root: string;
 
         try {
-            root = realpathSync(source.directory);
+            root = canonicalize(source.directory);
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
             throw error;
@@ -181,7 +183,7 @@ export class SkillDiscoveryRepository {
                     let canonical: string;
 
                     try {
-                        canonical = realpathSync(candidate);
+                        canonical = canonicalize(candidate);
                     } catch {
                         warnings.push(`${source.label}: skipped a broken package link.`);
                         continue;

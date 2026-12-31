@@ -843,9 +843,11 @@ test('a rejected global catalog cannot reappear through another discovery root o
     fs.symlinkSync(dirname(target.globalSkill), join(target.projectSkills, 'linked-guide'));
     check();
     fs.renameSync(target.projectSkills, join(target.root, 'saved'));
+    const alias = join(collection, 'SKILLS');
     for (const directory of [
         collection,
         target.globalSkills,
+        ...(fs.existsSync(alias) ? [alias, join(alias, 'NESTED')] : []),
         join(target.globalSkills, 'nested'),
     ]) {
         fs.symlinkSync(directory, target.projectSkills);
