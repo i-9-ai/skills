@@ -20,21 +20,27 @@ export type CollectionCatalogInput = {
     layout: 'repository' | 'global';
     allowPackageLinkRoots?: string[];
     dryRun?: boolean;
+    allowEntrypoints?: string[];
+    expectedLinkSet?: string;
 };
 
-/** Reuses the detached package's bounded filesystem contract without subprocesses. */
+/** Reuses the detached package's bounded filesystem contract. */
 export class CollectionCatalogRepository {
     /** Return checked manifest bytes; never regenerate or write during a read. */
-    read(input: CollectionCatalogInput): { value: CollectionCatalogData; bytes: Buffer } {
+    read(input: CollectionCatalogInput): {
+        value: CollectionCatalogData;
+        bytes: Buffer;
+        packagePaths: Map<string, string>;
+    } {
         const root = new SafeRoot(input.collection);
         try {
             const snapshot = root.inspect('skills-catalog.json');
-            const { value, bytes } = readCheckedCatalog(input.collection, input);
+            const { value, bytes, packagePaths } = readCheckedCatalog(input.collection, input);
             root.verifySnapshot(snapshot);
             if (!bytes || !bytes.equals(root.readBytes('skills-catalog.json', 1_048_576))) {
                 throw new Error('Catalog changed during inspection');
             }
-            return { value: value as CollectionCatalogData, bytes };
+            return { value: value as CollectionCatalogData, bytes, packagePaths };
         } finally {
             root.close();
         }

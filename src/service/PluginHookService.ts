@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { PluginHookConfiguration } from '../config/PluginHookConfiguration.ts';
+import type { CollectionCatalogInput } from '../repository/CollectionCatalogRepository.ts';
 import { PluginDataRepository } from '../repository/PluginDataRepository.ts';
 import { SkillDiscoveryRepository } from '../repository/SkillDiscoveryRepository.ts';
 import { SkillReadIdentityRepository } from '../repository/SkillReadIdentityRepository.ts';
@@ -23,7 +24,7 @@ export class PluginHookService {
         this.discovery = discovery;
     }
 
-    async run(value: unknown): Promise<PluginHookResult> {
+    async run(value: unknown, checkedGlobal?: CollectionCatalogInput): Promise<PluginHookResult> {
         const configuration = this.configuration;
         const input = new PluginHookInputValidator().input(value, configuration.host);
         const result: PluginHookResult = { output: this.neutralOutput(), diagnostics: [] };
@@ -33,7 +34,7 @@ export class PluginHookService {
         const callerRoot = directories.canonicalDirectory(input.cwd);
         const sources = configuration.sources(callerRoot);
         if (input.session) {
-            const discovery = this.discovery.read(sources);
+            const discovery = this.discovery.read(sources, checkedGlobal);
             const context = new AvailableSkillsService().renderOverview(
                 discovery,
                 configuration.maxEntries,

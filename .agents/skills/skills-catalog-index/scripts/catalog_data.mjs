@@ -129,10 +129,11 @@ export function validateCatalogEntry(entry) {
   exactFields(entry, fields, 'catalog entry');
   validSlug(entry.name, 'catalog skill name');
   validateCatalogPath(entry.path, entry.name);
+  const limit = entry.path.startsWith('skills/') ? 1024 : 220;
   requireCondition(typeof entry.description === 'string' && entry.description.trim() === entry.description
-    && entry.description.length > 0 && [...entry.description].length <= 220
+    && entry.description.length > 0 && [...entry.description].length <= limit
     && entry.description.isWellFormed() && !/[\x00-\x1f\x7f]/u.test(entry.description),
-  'catalog description must be nonblank and at most 220 characters');
+  `catalog description must be nonblank and at most ${limit} characters`);
   requireCondition(Array.isArray(entry.tags) && entry.tags.length <= 16, 'catalog tags must be a bounded array');
   const tags = entry.tags.map(tag => validSlug(tag, 'catalog tag', 48));
   requireCondition(new Set(tags).size === tags.length && [...tags].sort().every((tag, index) => tag === tags[index]),

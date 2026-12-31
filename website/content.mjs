@@ -172,7 +172,7 @@ export const messages = {
             pluginLink: 'Desktop, updates and removal',
             toolkit: 'Toolkit CLI',
             toolkitBody:
-                'Check larger catalogs and browse results a page at a time with Node.js 24+.',
+                'Check larger catalogs, page through results and optionally verify global skills at session start. Requires Node.js 24+.',
             toolkitGit:
                 'Git-source preview: requires Git and preparation dependencies. Registry availability is not claimed here.',
             toolkitRegistry:
@@ -336,7 +336,7 @@ export const messages = {
             pluginLink: 'Desktop, atualizações e remoção',
             toolkit: 'CLI do toolkit',
             toolkitBody:
-                'Valide catálogos maiores e consulte os resultados por página com Node.js 24+.',
+                'Valide catálogos maiores, consulte resultados por página e escolha se quer verificar as skills globais no início da sessão. Requer Node.js 24+.',
             toolkitGit:
                 'Prévia por código Git: requer Git e dependências de preparação. Não afirmamos disponibilidade no registro aqui.',
             toolkitRegistry:
@@ -505,7 +505,7 @@ export const messages = {
             pluginLink: 'Desktop, actualizaciones y eliminación',
             toolkit: 'CLI del toolkit',
             toolkitBody:
-                'Valida catálogos más grandes y consulta los resultados por página con Node.js 24+.',
+                'Valida catálogos más grandes, consulta resultados por página y elige si quieres verificar las skills globales al iniciar la sesión. Requiere Node.js 24+.',
             toolkitGit:
                 'Vista previa desde código Git: requiere Git y dependencias de preparación. No afirmamos disponibilidad en el registro aquí.',
             toolkitRegistry:

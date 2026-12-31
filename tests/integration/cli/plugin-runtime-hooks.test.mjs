@@ -56,8 +56,11 @@ function fixture(t) {
         fs.mkdirSync(directory, { recursive: true });
 
     fs.cpSync(join(repository, 'src'), join(plugin, 'src'), { recursive: true });
-    const helper = '.agents/skills/skill-authoring/scripts/lib';
-    fs.cpSync(join(repository, helper), join(plugin, helper), { recursive: true });
+    for (const helper of [
+        '.agents/skills/skill-authoring/scripts/lib',
+        '.agents/skills/skills-catalog/scripts',
+    ])
+        fs.cpSync(join(repository, helper), join(plugin, helper), { recursive: true });
     write(plugin, 'package.json', '{"type":"module"}\n');
     for (const file of [
         '.codex-plugin/plugin.json',
@@ -693,3 +696,135 @@ for (const host of ['codex', 'claude']) {
         assert.equal(fs.existsSync(join(repository, 'hooks/hooks.json')), false);
     });
 }
+
+test('installed SessionStart checks the full global inventory without extending read authority', (t) => {
+    const target = fixture(t);
+    const collection = dirname(target.globalSkills);
+    const vendor = join(target.root, 'external packages');
+    const names = Array.from({ length: 16 }, (_, i) => 'external-' + String(i).padStart(2, '0'));
+    const pin = createHash('sha256')
+        .update(names.join('\n') + '\n')
+        .digest('hex');
+    const grants = ['--allow-package-link-root', vendor, '--expect-link-set-sha256', pin];
+    for (const name of names) {
+        skill(vendor, name);
+        fs.symlinkSync(join(vendor, name), join(target.globalSkills, name));
+    }
+    const owners = ['a-guide', 'b-guide'].map((name) => {
+        const file = skill(join(target.root, 'managed'), name, 'Owner supplied metadata.');
+        fs.mkdirSync(join(target.globalSkills, name));
+        fs.symlinkSync(file, join(target.globalSkills, name, 'SKILL.md'));
+        grants.push('--allow-entrypoint', file);
+        return file;
+    });
+    for (let i = 0; i < 246; i++) {
+        skill(
+            target.globalSkills,
+            'sample-' + i,
+            i < 7 ? 'First line\n  with a continuation.' : 'A summary.',
+        );
+    }
+    const cli = (...args) =>
+        spawnSync(process.execPath, [join(repository, 'bin/index.mjs'), ...args], {
+            cwd: target.project,
+            env: target.environment,
+            encoding: 'utf8',
+            timeout: 15000,
+        });
+    const maintenance = (operation, ...args) => {
+        const result = cli(
+            'catalog',
+            operation,
+            '--collection',
+            collection,
+            '--layout',
+            'global',
+            ...grants,
+            ...args,
+        );
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(result.stdout);
+    };
+    const checked = ['--checked-global-catalog', collection, ...grants];
+    const args = ['--host', 'codex', ...checked];
+    const invoke = (flags = args) => run(target, 'codex', session(target), { args: flags });
+    const omitted = (result) => {
+        const body = context(result, 'codex');
+        assert.match(body, /Checked global catalog unavailable or stale/);
+        assert.match(body, /project-guide \[project\]/);
+        assert.match(body, /plugin-guide \[plugin\]/);
+        assert.doesNotMatch(body, /global-guide|a-guide|external-00/);
+    };
+    const before = snapshot(collection);
+    omitted(invoke());
+    assert.equal(maintenance('sync', '--dry-run').written, false);
+    assert.deepEqual(snapshot(collection), before);
+    assert.equal(maintenance('sync').packages, 265);
+    assert.equal(maintenance('check').changed, false);
+    assert.equal(maintenance('inspect').packages, 265);
+    const manifest = join(collection, 'skills-catalog.json');
+    const inode = fs.statSync(manifest).ino;
+    assert.equal(maintenance('sync').changed, false);
+    assert.equal(fs.statSync(manifest).ino, inode);
+    const frozen = snapshot(collection);
+    const baseline = context(invoke(['--host', 'codex']), 'codex');
+    assert.match(baseline, /Discovered: 258 distinct packages/);
+    assert.match(baseline, /Discovery warnings: 9/);
+    const started = performance.now();
+    const native = context(invoke(), 'codex');
+    t.diagnostic(
+        'Checked SessionStart process including startup in ms: ' +
+            Math.round(performance.now() - started),
+    );
+    for (const view of [
+        native,
+        cli('hook', 'session-index', '--project', target.project, ...checked).stdout,
+        cli('context', 'available-skills', '--project', target.project, ...checked).stdout,
+    ]) {
+        assert.match(view, /a-guide \[global\]/);
+        assert.match(view, /b-guide \[global\]/);
+        assert.match(view, /Discovered: 26[67] distinct packages/);
+        assert.match(view, /additional packages omitted/);
+        assert.doesNotMatch(view, /Discovery warnings/);
+    }
+    assert.match(native, /Discovered: 267 distinct packages/);
+    assert.match(native, /Sources: project, plugin, global/);
+    assert.deepEqual(snapshot(collection), frozen);
+    const wrong = args.map((a) => (a === pin ? '0'.repeat(64) : a));
+    omitted(invoke(wrong));
+    assert.notEqual(cli('hook', 'session-index', '--no-global', ...checked).status, 0);
+    assert.notEqual(cli('context', 'available-skills', ...grants).status, 0);
+    assert.notEqual(
+        cli('context', 'available-skills', '--global-root', target.globalSkills, ...checked).status,
+        0,
+    );
+    neutral(invoke([...args, '--checked-global-catalog', target.home]));
+    neutral(invoke(['--host', 'codex', '--checked-global-catalog', target.root]));
+    const injected = context(
+        run(
+            target,
+            'codex',
+            {
+                ...session(target),
+                'checked-global-catalog': collection,
+                'allow-entrypoint': owners,
+            },
+            {},
+        ),
+        'codex',
+    );
+    assert.equal(injected, baseline);
+    fs.appendFileSync(owners[0], '\nBody-only change.\n');
+    assert.equal(context(invoke(), 'codex'), native);
+    fs.writeFileSync(
+        owners[0],
+        fs.readFileSync(owners[0], 'utf8').replace('Owner supplied', 'New'),
+    );
+    omitted(invoke());
+    assert.notEqual(
+        cli('catalog', 'check', '--collection', collection, '--layout', 'global', ...grants).status,
+        0,
+    );
+    assert.deepEqual(maintenance('sync').refreshed, ['a-guide']);
+    assert.match(context(invoke(), 'codex'), /New metadata/);
+});

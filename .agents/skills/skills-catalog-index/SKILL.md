@@ -28,6 +28,8 @@ Resolve helpers, references and examples from this installed package. They need 
 5. If an applied skill operation needs an audit record, read the [evolution contract](references/aggregate-index.md#evolution-event-contract) before writing an event. Reference an existing sync run, distinct participating source/target identities and revisions, changed files, evidence, validations, snapshot reference, rollback instructions and verified rollback artifacts. `evolution-record` stores supplied evidence; it does not perform, validate or authorize the operation. `evolution-prove` can attach complete rollback evidence once to an unproved legacy event.
 6. Return the local index path and format, source/skill counts, synchronization changes or query results, and validation limits. For a recorded operation, also return its event ID, key, run ID, action and status. Verify source bytes are unchanged and report malformed inputs or rejected writes explicitly.
 
+Upgrade each reader before consuming expanded version 1 catalogs. Repository paths retain the 220-code-point description limit. Global paths keep the full description up to 1,024 code points. Keep a compatible reader for any history containing longer values. An index cannot authorize access to linked packages.
+
 ## Complete first use
 
 The package contains two small synthetic catalogs with the same skill name under different source IDs. They are inert inputs, not installed skills. This file layout and sequence exercises indexing without another collection or an online reference:

@@ -11,24 +11,24 @@ export class PluginHookRunner {
         let neutral = '{}';
 
         try {
-            const host = PluginHookConfiguration.hostArgument(process.argv.slice(2));
-            neutral = host === 'codex' ? '' : '{}';
-            const configuration = new PluginHookConfiguration(host);
+            const { configuration, event, checked } = PluginHookConfiguration.parse(
+                process.argv.slice(2),
+            );
+            neutral = configuration.host === 'codex' ? '' : '{}';
             const payload = await new TelemetryInputRepository().read(
                 '-',
                 process.stdin,
                 1_048_576,
             );
-            const event = process.argv.slice(2)[3];
             const input =
-                host === 'copilot' &&
+                configuration.host === 'copilot' &&
                 event &&
                 payload &&
                 typeof payload === 'object' &&
                 !Array.isArray(payload)
                     ? { ...payload, hook_event_name: event }
                     : payload;
-            const result = await new PluginHookService(configuration).run(input);
+            const result = await new PluginHookService(configuration).run(input, checked);
             const output = result.output ? `${result.output}\n` : '';
             if (Buffer.byteLength(output, 'utf8') > configuration.maxOutputBytes) {
                 throw new Error('Hook output exceeds its bound');

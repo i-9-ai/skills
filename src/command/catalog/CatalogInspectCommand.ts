@@ -2,8 +2,25 @@
 import { Command, Flags } from '@oclif/core';
 import { CollectionCatalogService } from '../../service/CollectionCatalogService.ts';
 import type { CollectionCatalogInput } from '../../repository/CollectionCatalogRepository.ts';
+import { CatalogSourceConfiguration } from '../../config/CatalogSourceConfiguration.ts';
+import type { CatalogSourceFlags } from '../../config/CatalogSourceConfiguration.ts';
+
+export const catalogSourceFlags = {
+    'allow-package-link-root': Flags.string({
+        description: 'Trusted direct package owner, global layout only. Repeat for each root.',
+        multiple: true,
+    }),
+    'expect-link-set-sha256': Flags.string({
+        description: 'Pin reviewed package link names under one physical owner root.',
+    }),
+    'allow-entrypoint': Flags.string({
+        description: 'Exact absolute owner SKILL.md for a global file link. Repeat per file.',
+        multiple: true,
+    }),
+};
 
 export const catalogFlags = {
+    ...catalogSourceFlags,
     collection: Flags.string({
         description: 'Explicit collection root; no home default.',
         required: true,
@@ -13,21 +30,18 @@ export const catalogFlags = {
         options: ['repository', 'global'],
         required: true,
     }),
-    'allow-package-link-root': Flags.string({
-        description: 'Trusted direct package owner, global layout only. Repeat for each root.',
-        multiple: true,
-    }),
 };
 
-export function catalogInput(flags: {
-    collection: string;
-    layout: string;
-    'allow-package-link-root'?: string[];
-}): CollectionCatalogInput {
+export function catalogInput(
+    flags: CatalogSourceFlags & {
+        collection: string;
+        layout: string;
+    },
+): CollectionCatalogInput {
     return {
         collection: flags.collection,
         layout: flags.layout as CollectionCatalogInput['layout'],
-        allowPackageLinkRoots: flags['allow-package-link-root'] ?? [],
+        ...CatalogSourceConfiguration.permissions(flags),
     };
 }
 

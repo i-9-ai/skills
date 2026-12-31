@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { parseArgs } from 'node:util';
+import { CatalogSourceConfiguration } from './CatalogSourceConfiguration.ts';
 import { join, resolve } from 'node:path';
 import { AgentStateConfiguration } from './AgentStateConfiguration.ts';
 import { fileURLToPath } from 'node:url';
@@ -28,21 +30,41 @@ export class PluginHookConfiguration {
         this.pluginRoot = resolve(pluginRoot);
     }
 
-    static hostArgument(arguments_: string[]): PluginHookHost {
-        if (![2, 4].includes(arguments_.length) || arguments_[0] !== '--host') {
-            throw new Error('Select one plugin hook host');
+    static parse(args: string[]) {
+        const { values, tokens } = parseArgs({
+            args,
+            tokens: true,
+            options: {
+                host: { type: 'string' },
+                event: { type: 'string' },
+                'checked-global-catalog': { type: 'string' },
+                'allow-entrypoint': { type: 'string', multiple: true },
+                'allow-package-link-root': { type: 'string', multiple: true },
+                'expect-link-set-sha256': { type: 'string' },
+            },
+        });
+        if (!values.host) throw new Error('Select one plugin hook host');
+        const seen = new Set<string>();
+        for (const token of tokens) {
+            if (token.kind !== 'option') throw new Error('Unexpected plugin hook argument');
+            if (['allow-entrypoint', 'allow-package-link-root'].includes(token.name)) continue;
+            if (seen.has(token.name)) throw new Error('Duplicate plugin hook argument');
+            seen.add(token.name);
         }
-        const host = arguments_[1];
-        if (!host || !['codex', 'claude', 'gemini', 'copilot'].includes(host))
-            throw new Error('Unsupported plugin hook host');
         if (
-            arguments_.length === 4 &&
-            (host !== 'copilot' ||
-                arguments_[2] !== '--event' ||
-                !['sessionStart', 'preToolUse', 'postToolUse'].includes(arguments_[3]!))
+            values.event !== undefined &&
+            (values.host !== 'copilot' ||
+                !['sessionStart', 'preToolUse', 'postToolUse'].includes(values.event))
         )
             throw new Error('Unsupported native hook event selector');
-        return host as PluginHookHost;
+        const checked = CatalogSourceConfiguration.checked(values);
+        if (checked && checked.collection !== new AgentStateConfiguration().root)
+            throw new Error('Checked plugin context must use the configured agent state root.');
+        return {
+            configuration: new PluginHookConfiguration(values.host as PluginHookHost),
+            event: values.event,
+            checked,
+        };
     }
 
     sources(callerRoot: string): CollectionSource[] {

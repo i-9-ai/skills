@@ -225,6 +225,34 @@ redacted diagnostics where applicable. No permission decisions or result
 modifications are emitted. Fixture tests prove mapping/storage behavior, not
 live native delivery, enablement or complete measurement.
 
+## Checked global context
+
+By default, session discovery scans directories. A trusted caller may explicitly select
+`--checked-global-catalog` for global metadata. Start with the reviewed names,
+source paths and permission checks in the
+[catalog contract](https://github.com/i-9-ai/skills/blob/main/.agents/skills/skills-catalog/references/catalog-contract.md#exact-sources).
+Use `catalog check` as the required freshness gate. A nonzero exit stops routing.
+The optional hook keeps running with a coverage warning if verification fails.
+It omits global results and never retries the rejected source as an ordinary global directory.
+
+```sh
+node bin/index.mjs hook session-index --project "$PROJECT" \
+  --checked-global-catalog "$COLLECTION" \
+  --allow-package-link-root "$OWNER" --expect-link-set-sha256 "$DIGEST" \
+  --allow-entrypoint "$MANAGED/guide/SKILL.md"
+```
+
+The same flags work with `context available-skills` and with the installed
+`src/transport/PluginHookRunner.ts --host codex` command. The plugin requires
+the selected agent state root. Supply permissions as trusted arguments only.
+A package root in checked context requires its reviewed link-set digest.
+Regular collections need just the absolute collection root. Current registrations
+stay unchanged. The hook uses complete checked descriptions for inventory,
+shows up to 140 characters per row and discloses omissions. Consult the full
+verified catalog before routing. These options do not grant telemetry identity
+or edit rights. The existing observation pipeline retains its own storage and
+read checks. Process tests with synthetic inputs do not establish native host acceptance.
+
 ## Installed plugin hooks
 
 Root manifests explicitly select `hooks/codex.json`, `hooks/claude.json` or

@@ -201,7 +201,7 @@ deduplicates real package paths, and retains distinct same-name packages with
 source labels. Neither a fixed list nor a stale catalog controls selection.
 Installed metadata is a shortlist; host execution support must still be checked.
 
-Limits: 4096 directory entries per source, 1024 packages, eight namespace
+Default scan limits: 4096 directory entries per source, 1024 packages, eight namespace
 levels, 128 KiB per entrypoint. Unsupported frontmatter, invalid entrypoints
 and broken links produce incomplete-coverage warnings. Linked packages are
 read, but linked namespaces are not traversed. The compact overview defaults
@@ -353,6 +353,22 @@ and --layout repository|global. Inspect validates the manifest; check additional
 tests freshness; sync --dry-run reports the target and added/removed/refreshed
 names without writes. Sync alone atomically updates only skills-catalog.json.
 Repeat --allow-package-link-root for trusted global package owners.
+Use one physical root and `--expect-link-set-sha256` to bind an independently
+approved list of direct links. Repeat `--allow-entrypoint` for exact managed
+file links. These checks are opt-in on local macOS and Linux. See the
+[catalog contract](../.agents/skills/skills-catalog/references/catalog-contract.md#exact-sources).
+
+```sh
+node bin/index.mjs catalog check --layout global --collection "$COLLECTION" \
+  --allow-package-link-root "$OWNER" --expect-link-set-sha256 "$DIGEST" \
+  --allow-entrypoint "$MANAGED/guide/SKILL.md"
+```
+
+Replace `check` with `sync` and append `--dry-run` for a read-only preview.
+Use the same grants with `context available-skills --checked-global-catalog "$COLLECTION"`
+or `hook session-index`. Select this instead of `--global-root` or `--no-global`.
+[Session coverage](../docs/Host%20Hooks.md#checked-global-context) is advisory.
+Require a successful check before relying on global routing.
 
 Aggregate commands are catalog aggregate inspect/check/sync/rebuild. Supply
 --index for reads, repeat --source id=PATH for checks/writes, and select an

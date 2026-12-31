@@ -13,10 +13,12 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["name", "path", "description", "tags"],
+        "if": {"properties": {"path": {"type": "string", "pattern": "^\\.agents/skills/"}}},
+        "then": {"properties": {"description": {"type": "string", "maxLength": 220}}},
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"},
           "path": {"type": "string", "maxLength": 1024, "pattern": "^(?:\\.agents/skills|skills)/(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)*[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"},
-          "description": {"type": "string", "minLength": 1, "maxLength": 220},
+          "description": {"type": "string", "minLength": 1, "maxLength": 1024},
           "tags": {
             "type": "array",
             "maxItems": 16,

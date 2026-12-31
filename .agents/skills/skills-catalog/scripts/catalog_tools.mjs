@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
+import childProcess from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -182,7 +184,9 @@ function parseScalar(source, label) {
   return value;
 }
 
-export function parseSkillSummary(bytes, expectedName) {
+export function parseSkillSummary(bytes, expectedName, layout = 'repository') {
+  requireCondition(LAYOUT.has(layout), 'invalid skill layout');
+  const limit = layout === 'global' ? 1024 : 220;
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
   catch { throw new CatalogError(`${expectedName}/SKILL.md must be UTF-8`); }
@@ -195,6 +199,13 @@ export function parseSkillSummary(bytes, expectedName) {
   let index = 1;
   while (index < end) {
     const line = lines[index++];
+    if (layout === 'global' && line.trim() && !line.trimStart().startsWith('#')) {
+      if (!/^\s/u.test(line)) {
+        requireCondition(/^[a-z][a-z0-9_-]*:(?:\s|$)/u.test(line), 'unsupported global frontmatter field');
+      } else {
+        requireCondition(section !== 'description' && section !== 'name', 'unsupported wrapped skill metadata');
+      }
+    }
     const top = /^([a-z][a-z0-9_-]*):(?:\s*(.*))?$/u.exec(line);
     if (top) {
       section = top[1];
@@ -206,9 +217,36 @@ export function parseSkillSummary(bytes, expectedName) {
         const scalar = top[2] ?? '';
         if (['|', '|-', '>', '>-'].includes(scalar)) {
           const fragments = [];
-          while (index < end && (!lines[index].trim() || lines[index].startsWith(' '))) fragments.push(lines[index++].trim());
+          let indent;
+          while (index < end && (!lines[index].trim() || lines[index].startsWith(' '))) {
+            const next = lines[index++];
+            if (layout === 'global' && next.trim()) {
+              indent ??= next.length - next.trimStart().length;
+              requireCondition(next.startsWith(' '.repeat(indent)) && !next.includes('\t'), 'invalid description block');
+            }
+            fragments.push(next.trim());
+          }
           description = fragments.join(' ').trim();
-        } else description = parseScalar(scalar, 'skill description');
+        } else {
+          // Only fold the supported single-value flow form. Never index just its first line.
+          const fragments = [scalar.trimEnd()];
+          const commented = /(?:^|\s)#/u.test(scalar);
+          let sawComment = false;
+          while (layout === 'global' && index < end && (!lines[index].trim() || /^[ \t]/u.test(lines[index]))) {
+            const next = lines[index++];
+            if (!next.trim()) continue;
+            if (next.trimStart().startsWith('#') && !scalar.startsWith("'")) {
+              sawComment = true; continue;
+            }
+            requireCondition(!sawComment && /^  [^ \t]/u.test(next)
+              && !/[\t]|(?:^|\s)#/u.test(next) && !commented
+              && !scalar.startsWith('"') && !scalar.startsWith('#') && scalar.length > 0,
+              'unsupported wrapped skill description');
+            fragments.push(next.trim());
+          }
+          description = parseScalar(fragments.join(' '), 'skill description');
+          if (fragments.length > 1 && scalar.startsWith("'")) description = description.trimEnd();
+        }
       }
       continue;
     }
@@ -227,9 +265,9 @@ export function parseSkillSummary(bytes, expectedName) {
   validSlug(name, 'skill name');
   requireCondition(name === expectedName, `${expectedName}/SKILL.md name must match its directory`);
   requireCondition(typeof description === 'string' && description.trim() === description
-    && description.length > 0 && [...description].length <= 220 && description.isWellFormed()
+    && description.length > 0 && [...description].length <= limit && description.isWellFormed()
     && !/[\x00-\x1f\x7f]/u.test(description),
-  `${expectedName}/SKILL.md description must be nonblank and at most 220 characters`);
+  `${expectedName}/SKILL.md description must be nonblank and at most ${limit} characters`);
   requireCondition(tags.length <= 16, `${expectedName}/SKILL.md has more than 16 catalog tags`);
   return { name, description, tags };
 }
@@ -253,7 +291,7 @@ function assertDirectoryIdentity(identity, label) {
     && resolved === identity.resolved, `${label} changed during catalog operation`);
 }
 
-function collectionConfig(input, { layout = 'repository', allowPackageLinkRoots = [] } = {}) {
+function collectionConfig(input, { layout = 'repository', allowPackageLinkRoots = [], expectedLinkSet, allowEntrypoints = [] } = {}) {
   requireCondition(typeof input === 'string' && input.length > 0, 'collection root is required');
   requireCondition(LAYOUT.has(layout), 'layout must be repository or global');
   requireCondition(Array.isArray(allowPackageLinkRoots), 'allowed package link roots must be an array');
@@ -266,16 +304,65 @@ function collectionConfig(input, { layout = 'repository', allowPackageLinkRoots 
   const linkRoots = allowPackageLinkRoots.map((entry, index) => directoryIdentity(entry, `package link root ${index + 1}`));
   requireCondition(new Set(linkRoots.map(entry => entry.resolved)).size === linkRoots.length,
     'package link roots must be distinct');
+  if (expectedLinkSet !== undefined) {
+    requireCondition(typeof expectedLinkSet === 'string' && /^[a-f0-9]{64}$/u.test(expectedLinkSet)
+      && linkRoots.length === 1 && allowPackageLinkRoots[0] === linkRoots[0].resolved
+      && !linkRoots[0].resolved.split(path.sep).includes('.system'),
+      'pinned links require one physical package root and a lowercase SHA-256 digest');
+  }
+  requireCondition(Array.isArray(allowEntrypoints) && (allowEntrypoints.length === 0
+    || (layout === 'global' && typeof process.getuid === 'function' && allowEntrypoints.length <= MAX_DIRECTORY_ENTRIES)),
+    'explicit entrypoints require a local POSIX global layout');
+  if (expectedLinkSet !== undefined || allowEntrypoints.length) {
+    requireCondition(['linux', 'darwin'].includes(process.platform) && input === rootIdentity.resolved,
+      'exact grants require a physical absolute collection root on Linux or macOS');
+    requireCondition(process.getuid() === process.geteuid(), 'entrypoint ownership mismatch');
+  }
+  const entrypoints = new Map();
+  for (const target of allowEntrypoints) {
+    requireCondition(typeof target === 'string' && path.isAbsolute(target) && path.resolve(target) === target
+      && path.basename(target) === 'SKILL.md', 'expected an exact physical SKILL.md path');
+    const name = validSlug(path.basename(path.dirname(target)), 'entrypoint package name');
+    requireCondition(!entrypoints.has(name), 'duplicate entrypoint permission');
+    const link = path.join(skillsIdentity.resolved, name, 'SKILL.md');
+    requireCondition(!target.startsWith(skillsIdentity.resolved + path.sep) && !target.split(path.sep).includes('.system'),
+      'entrypoint source must be distinct and outside reserved paths');
+    entrypoints.set(name, { link, target, identity: entrypointIdentity(link, target) });
+  }
   const output = path.join(rootIdentity.resolved, 'skills-catalog.json');
   requireCondition(path.dirname(output) === rootIdentity.resolved && path.basename(output) === 'skills-catalog.json',
     'catalog output must be exactly <collection-root>/skills-catalog.json');
-  return { layout, root: rootIdentity.resolved, rootIdentity, skillsIdentity, linkRoots, output };
+  return { layout, root: rootIdentity.resolved, rootIdentity, skillsIdentity, linkRoots, output, expectedLinkSet, entrypoints };
 }
 
-function assertCollectionStable(config) {
+function assertCollectionStable(config, verifySources = true) {
   assertDirectoryIdentity(config.rootIdentity, 'collection root');
   assertDirectoryIdentity(config.skillsIdentity, `${config.layout} skill directory`);
   for (const [index, identity] of config.linkRoots.entries()) assertDirectoryIdentity(identity, `package link root ${index + 1}`);
+  for (const { link, target, identity } of config.entrypoints.values()) {
+    requireCondition(entrypointIdentity(link, target) === identity, 'approved entrypoint changed');
+  }
+  if (verifySources && (config.expectedLinkSet !== undefined || config.entrypoints.size)) {
+    const files = new Set([config.root, config.skillsIdentity.resolved]);
+    for (const { link, target } of config.entrypoints.values()) {
+      for (const file of [link, target]) { files.add(path.dirname(file)); files.add(file); }
+    }
+    if (config.expectedLinkSet !== undefined) {
+      const root = config.linkRoots[0].resolved;
+      files.add(root);
+      const names = verifyLinks(config, boundedEntries(config.skillsIdentity.resolved));
+      for (const name of names) {
+        files.add(path.join(config.skillsIdentity.resolved, name));
+        files.add(path.join(root, name));
+        const source = path.join(root, name, 'SKILL.md');
+        const info = fs.lstatSync(source);
+        requireCondition(info.isFile() && info.nlink === 1, 'expected one regular linked package entrypoint');
+        files.add(source);
+      }
+    }
+    if (fs.existsSync(config.output)) files.add(config.output);
+    assertOwnerAccess([...files], config);
+  }
   requireCondition(path.dirname(config.output) === config.root && path.basename(config.output) === 'skills-catalog.json',
     'catalog output escaped the collection root');
 }
@@ -306,12 +393,13 @@ export function validateCatalogData(value) {
     requireCondition(!names.has(entry.name), 'catalog skill names must be distinct');
     names.add(entry.name);
     validateCatalogPath(entry.path, entry.name);
+    const limit = entry.path.startsWith('skills/') ? 1024 : 220;
     requireCondition(!paths.has(entry.path), 'catalog paths must be distinct');
     paths.add(entry.path);
     requireCondition(typeof entry.description === 'string' && entry.description.trim() === entry.description
-      && entry.description.length > 0 && [...entry.description].length <= 220
+      && entry.description.length > 0 && [...entry.description].length <= limit
       && entry.description.isWellFormed() && !/[\x00-\x1f\x7f]/u.test(entry.description),
-    'catalog description must be nonblank and at most 220 characters');
+    `catalog description must be nonblank and at most ${limit} characters`);
     requireCondition(Array.isArray(entry.tags) && entry.tags.length <= 16, 'catalog tags must be a bounded array');
     const tags = entry.tags.map(tag => validSlug(tag, 'catalog tag', 48));
     requireCondition(new Set(tags).size === tags.length && [...tags].sort().every((tag, index) => tag === tags[index]),
@@ -340,13 +428,14 @@ function readCatalog(config, { required = true } = {}) {
   return { filename: config.output, bytes, value, mode };
 }
 
-function catalogEntry(scanPath, relativeParts, prefix, budget) {
+function catalogEntry(scanPath, relativeParts, prefix, budget, entrypoint) {
   requireCondition(relativeParts.length > 0 && relativeParts.length <= 24
     && relativeParts.every(part => NAME.test(part)), 'skill package path must contain only lowercase ASCII slugs');
   const expectedName = relativeParts.at(-1);
-  const bytes = regularBytes(path.join(scanPath, 'SKILL.md'), `${relativeParts.join('/')}/SKILL.md`, MAX_SKILL_BYTES, { budget });
-  const summary = parseSkillSummary(bytes, expectedName);
+  const bytes = regularBytes(entrypoint?.target ?? path.join(scanPath, 'SKILL.md'), `${relativeParts.join('/')}/SKILL.md`, MAX_SKILL_BYTES, { budget });
+  const summary = parseSkillSummary(bytes, expectedName, prefix === 'skills' ? 'global' : 'repository');
   const entry = { name: expectedName, path: `${prefix}/${relativeParts.join('/')}`, description: summary.description, tags: summary.tags };
+  budget.packagePaths.set(entry.path, scanPath);
   // Stop accumulating metadata when even the compact entries cannot fit.
   budget.output -= Buffer.byteLength(JSON.stringify(entry));
   requireCondition(budget.output >= 0, 'derived skills-catalog.json exceeds 1 MiB');
@@ -401,6 +490,69 @@ function boundedEntries(directory, maximum = MAX_DIRECTORY_ENTRIES, label = 'glo
   return entries.sort((left, right) => left.name.localeCompare(right.name));
 }
 
+// A mode check alone misses extended ACLs on macOS. Inspect metadata only,
+// with a fixed system binary and no shell, inherited flags or locale settings.
+function assertOwnerAccess(files, config) {
+  const uid = process.getuid();
+  const identities = [];
+  for (const file of files) {
+    const info = fs.lstatSync(file, { bigint: true });
+    requireCondition(info.uid === BigInt(uid) && (info.isSymbolicLink() || !(info.mode & 0o022n)),
+      'linked source requires owner-only writers');
+    // Staging changes the output directory, and replacement changes the output itself.
+    if (file !== config.output && file !== config.root) {
+      identities.push(info.dev, info.ino, info.ctimeNs, info.size);
+    }
+  }
+  const snapshot = identities.join('/');
+  config.sourceIdentity ??= snapshot;
+  requireCondition(config.sourceIdentity === snapshot, 'linked source changed during catalog operation');
+  const flags = process.platform === 'darwin' ? '-ldne' : '-ldn';
+  const result = childProcess.spawnSync('/bin/ls', [flags, ...files], {
+    env: { LC_ALL: 'C' }, encoding: 'utf8', timeout: 2000, maxBuffer: 1024 * 1024,
+  });
+  const rows = result.stdout?.trimEnd().split('\n');
+  requireCondition(result.status === 0 && !result.stderr && rows?.length === files.length
+    && rows.every(row => /^[-dl][rwxStTs-]{9}[@.]?\s/u.test(row)),
+    'linked source ACL unavailable or extended permissions present');
+}
+
+function entrypointIdentity(link, target) {
+  const uid = BigInt(process.getuid());
+  const ids = [];
+  for (const file of [link, target]) {
+    const parent = path.dirname(file);
+    requireCondition(fs.realpathSync.native(parent) === parent, 'entrypoint parent must be physical');
+    const dir = fs.lstatSync(parent, { bigint: true });
+    const info = fs.lstatSync(file, { bigint: true });
+    requireCondition(dir.isDirectory() && dir.uid === uid && !(dir.mode & 0o022n)
+      && info.uid === uid && info.nlink === 1n, 'entrypoint ownership mismatch');
+    if (file === link) {
+      requireCondition(info.isSymbolicLink() && fs.readlinkSync(link) === target, 'expected exact entrypoint link');
+    } else {
+      requireCondition(info.isFile() && !(info.mode & 0o022n), 'entrypoint target must be a private-writer regular file');
+    }
+    ids.push(dir.dev, dir.ino, info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size);
+  }
+  return ids.join('/');
+}
+
+function verifyLinks(config, entries) {
+  if (config.expectedLinkSet === undefined) return [];
+  const names = entries.filter(entry => entry.name !== '.system' && entry.name !== '.DS_Store'
+    && entry.isSymbolicLink()).map(entry => entry.name).sort();
+  const digest = createHash('sha256').update(names.map(name => name + '\n').join('')).digest('hex');
+  requireCondition(digest === config.expectedLinkSet, 'approved package link set changed');
+  for (const name of names) {
+    validSlug(name, 'linked skill directory name');
+    const link = path.join(config.skillsIdentity.resolved, name);
+    const direct = path.join(config.linkRoots[0].resolved, name);
+    requireCondition(fs.readlinkSync(link) === direct && fs.realpathSync.native(link) === direct,
+      'expected a direct absolute package link');
+  }
+  return names;
+}
+
 function discoverGlobal(config, budget) {
   const packages = []; let directories = 0;
   const walk = (directory, relativeParts) => {
@@ -411,8 +563,14 @@ function discoverGlobal(config, budget) {
     const entries = boundedEntries(directory);
     const skill = entries.find(entry => entry.name === 'SKILL.md');
     if (skill !== undefined) {
-      requireCondition(skill.isFile() && !skill.isSymbolicLink(), `${relativeParts.join('/')}/SKILL.md must be a regular file`);
-      packages.push(catalogEntry(directory, relativeParts, 'skills', budget));
+      const approved = relativeParts.length === 1 ? config.entrypoints.get(relativeParts[0]) : undefined;
+      if (approved) {
+        requireCondition(skill.isSymbolicLink() && entrypointIdentity(approved.link, approved.target) === approved.identity,
+          'approved entrypoint changed before reading');
+      } else {
+        requireCondition(skill.isFile() && !skill.isSymbolicLink(), `${relativeParts.join('/')}/SKILL.md must be a regular file`);
+      }
+      packages.push(catalogEntry(directory, relativeParts, 'skills', budget, approved));
       const after = fs.lstatSync(directory, { bigint: true });
       requireCondition(after.dev === before.dev && after.ino === before.ino,
         `${relativeParts.join('/')} changed during discovery`);
@@ -429,6 +587,7 @@ function discoverGlobal(config, budget) {
       `${relativeParts.join('/')} changed during discovery`);
   };
   const entries = boundedEntries(config.skillsIdentity.resolved);
+  verifyLinks(config, entries);
   for (const entry of entries) {
     if (entry.name === '.system' || entry.name === '.DS_Store') continue;
     const child = path.join(config.skillsIdentity.resolved, entry.name);
@@ -457,8 +616,8 @@ function discoverGlobal(config, budget) {
 }
 
 function desiredCatalog(config) {
-  assertCollectionStable(config);
-  const budget = { input: MAX_INPUT_BYTES, output: MAX_CATALOG_BYTES };
+  assertCollectionStable(config, false);
+  const budget = { input: MAX_INPUT_BYTES, output: MAX_CATALOG_BYTES, packagePaths: new Map() };
   const skills = config.layout === 'repository'
     ? discoverRepository(config, budget)
     : discoverGlobal(config, budget);
@@ -468,7 +627,7 @@ function desiredCatalog(config) {
   const value = validateCatalogData({ schema_version: 1, skills });
   const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
   requireCondition(bytes.length <= MAX_CATALOG_BYTES, 'derived skills-catalog.json exceeds 1 MiB');
-  return { value, bytes };
+  return { value, bytes, packagePaths: budget.packagePaths };
 }
 
 function difference(current, desired) {
@@ -501,7 +660,7 @@ export function readCheckedCatalog(input, options = {}) {
   const desired = desiredCatalog(config);
   requireCondition(current.bytes.equals(desired.bytes),
     'skills-catalog.json is stale; run sync and inspect the diff');
-  return { value: current.value, bytes: current.bytes, layout: config.layout, catalog: config.output };
+  return { value: current.value, bytes: current.bytes, packagePaths: desired.packagePaths, layout: config.layout, catalog: config.output };
 }
 
 export function checkCatalog(input, options = {}) {
@@ -529,7 +688,7 @@ export function syncCatalog(input, options = {}) {
   requireCondition(path.dirname(temporary) === config.root, 'temporary catalog escaped the collection root');
   let descriptor; let created = false;
   try {
-    assertCollectionStable(config);
+    assertCollectionStable(config, false);
     descriptor = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL
       | fs.constants.O_NOFOLLOW, 0o600);
     created = true;
@@ -563,14 +722,15 @@ export function syncCatalog(input, options = {}) {
 
 function main(argv) {
   if (argv.length === 1 && argv[0] === '--help') return {
-    usage: 'catalog_tools.mjs <inspect|check|sync> <collection-root> [--layout <repository|global>] [--allow-package-link-root <path>] [--dry-run]',
+    usage: 'catalog_tools.mjs <inspect|check|sync> <collection-root> [--layout <repository|global>] [--allow-package-link-root <path>] [--expect-link-set-sha256 <digest>] [--allow-entrypoint <absolute-file>] [--dry-run]',
     effects: 'Only sync writes skills-catalog.json; --dry-run previews without writing.',
     exits: { 0: 'success', 1: 'invalid input or stale catalog' }
   };
   requireCondition(argv.length >= 2 && ['inspect', 'check', 'sync'].includes(argv[0]),
-    'usage: catalog_tools.mjs <inspect|check|sync> <collection-root> [--layout <repository|global>] [--allow-package-link-root <path>] [--dry-run]');
+    'usage: catalog_tools.mjs <inspect|check|sync> <collection-root> [--layout <repository|global>] [--allow-package-link-root <path>] [--expect-link-set-sha256 <digest>] [--allow-entrypoint <absolute-file>] [--dry-run]');
   const command = argv[0]; const root = argv[1];
-  let layout = 'repository'; let dryRun = false; const allowPackageLinkRoots = [];
+  let layout; let dryRun = false; let expectedLinkSet;
+  const allowPackageLinkRoots = []; const allowEntrypoints = [];
   for (let index = 2; index < argv.length; index += 1) {
     const flag = argv[index];
     if (flag === '--dry-run') {
@@ -578,12 +738,17 @@ function main(argv) {
       dryRun = true; continue;
     }
     const value = argv[++index];
-    requireCondition(value !== undefined, `${flag} requires a value`);
-    if (flag === '--layout') layout = value;
-    else if (flag === '--allow-package-link-root') allowPackageLinkRoots.push(value);
-    else throw new CatalogError(`unknown option: ${flag}`);
+    requireCondition(value !== undefined && !value.startsWith('--'), `${flag} requires a value`);
+    if (flag === '--layout') { requireCondition(layout === undefined, 'duplicate layout'); layout = value; continue; }
+    if (flag === '--expect-link-set-sha256') {
+      requireCondition(expectedLinkSet === undefined, 'duplicate link set');
+      expectedLinkSet = value; continue;
+    }
+    if (flag === '--allow-entrypoint') { allowEntrypoints.push(value); continue; }
+    if (flag === '--allow-package-link-root') { allowPackageLinkRoots.push(value); continue; }
+    throw new CatalogError(`unknown option: ${flag}`);
   }
-  const options = { layout, allowPackageLinkRoots, dryRun };
+  const options = { layout, allowPackageLinkRoots, dryRun, expectedLinkSet, allowEntrypoints };
   if (command === 'inspect') return inspectCatalog(root, options);
   return command === 'check' ? checkCatalog(root, options) : syncCatalog(root, options);
 }

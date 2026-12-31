@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isAbsolute, join } from 'node:path';
+import type { CollectionCatalogInput } from '../repository/CollectionCatalogRepository.ts';
 import type { ProjectConfiguration } from '../config/ProjectConfiguration.ts';
 import { SkillDiscoveryRepository } from '../repository/SkillDiscoveryRepository.ts';
 import type { Discovery } from '../repository/SkillDiscoveryRepository.ts';
@@ -7,6 +8,7 @@ import type { Discovery } from '../repository/SkillDiscoveryRepository.ts';
 export type AvailableSkillsInput = {
     project: ProjectConfiguration;
     globalRoot?: string;
+    checkedGlobal?: CollectionCatalogInput;
     maxEntries: number;
 };
 
@@ -71,6 +73,10 @@ export class AvailableSkillsService {
             lines.push('- No readable skill entrypoints discovered.');
 
         lines.push('', `Discovered: ${discovery.skills.length} distinct packages.`);
+        if (discovery.globalCatalogUnavailable)
+            lines.push(
+                'Checked global catalog unavailable or stale. Global coverage omitted. Run catalog check before routing.',
+            );
         if (discovery.warnings.length > 0) {
             lines.push(`Discovery warnings: ${discovery.warnings.length}. Coverage is incomplete.`);
         }
@@ -116,6 +122,6 @@ export class AvailableSkillsService {
         const sources = [{ directory: input.project.skillsDirectory(), label: 'project' }];
         if (input.globalRoot) sources.push({ directory: input.globalRoot, label: 'global' });
 
-        return this.renderOverview(repository.read(sources), input.maxEntries);
+        return this.renderOverview(repository.read(sources, input.checkedGlobal), input.maxEntries);
     }
 }

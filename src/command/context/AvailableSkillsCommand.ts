@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Command, Flags } from '@oclif/core';
 import { AgentStateConfiguration } from '../../config/AgentStateConfiguration.ts';
+import { catalogSourceFlags } from '../catalog/CatalogInspectCommand.ts';
+import { CatalogSourceConfiguration } from '../../config/CatalogSourceConfiguration.ts';
+import type { CatalogSourceFlags } from '../../config/CatalogSourceConfiguration.ts';
 import { ProjectConfiguration } from '../../config/ProjectConfiguration.ts';
 import { AvailableSkillsService } from '../../service/AvailableSkillsService.ts';
 
@@ -14,6 +17,12 @@ export default class AvailableSkillsCommand extends Command {
     ];
 
     static flags = {
+        ...catalogSourceFlags,
+        'checked-global-catalog': Flags.string({
+            description:
+                'Use a fresh global manifest from this absolute collection root instead of scanning global packages.',
+            exclusive: ['global-root'],
+        }),
         project: Flags.string({ description: 'Project root containing .agents/skills.' }),
         global: Flags.boolean({
             description: 'Include the global .agents/skills collection.',
@@ -36,19 +45,26 @@ export default class AvailableSkillsCommand extends Command {
         this.log(this.renderContext(flags).trimEnd());
     }
 
-    protected renderContext(flags: {
-        project?: string;
-        global: boolean;
-        'global-root'?: string;
-        'max-entries': number;
-    }): string {
-        const globalRoot = flags.global
-            ? (flags['global-root'] ?? new AgentStateConfiguration().skills())
-            : undefined;
+    protected renderContext(
+        flags: CatalogSourceFlags & {
+            project?: string;
+            global: boolean;
+            'global-root'?: string;
+            'max-entries': number;
+        },
+    ): string {
+        const checkedGlobal = CatalogSourceConfiguration.checked(flags);
+        if (checkedGlobal && !flags.global)
+            throw new Error('Checked global context conflicts with --no-global.');
+        const globalRoot =
+            flags.global && !checkedGlobal
+                ? (flags['global-root'] ?? new AgentStateConfiguration().skills())
+                : undefined;
 
         return new AvailableSkillsService().renderAvailableSkills({
             project: new ProjectConfiguration({ root: flags.project }),
             globalRoot,
+            checkedGlobal,
             maxEntries: flags['max-entries'],
         });
     }

@@ -27,8 +27,11 @@ larger catalog. The JSON Schema describes shape. The portable reader also
 checks bytes, duplicate keys, path identity and ordering.
 
 The aggregate index supports 64 sources and 16,384 entries in total.
-A session scans entrypoints independently and reports incomplete discovery
-when its own budget is reached. Maintenance inspects complete package trees
+By default, a session scans entrypoints independently. The optional
+[checked global context](https://github.com/i-9-ai/skills/wiki/Host-Hooks#checked-global-context)
+verifies a fresh manifest instead. Global descriptions accept up to 1,024 Unicode
+code points. Repository authoring retains the 220 limit. Upgrade both v1
+readers before writing longer descriptions or indexing them in history. Maintenance inspects complete package trees
 and keeps a separate 256-package limit. A successful catalog check alone
 does not establish installation, activation or full maintenance coverage.
 

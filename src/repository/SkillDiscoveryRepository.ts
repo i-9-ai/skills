@@ -9,7 +9,9 @@ import {
     readSync,
     realpathSync,
 } from 'node:fs';
-import { join, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
+import { CollectionCatalogRepository } from './CollectionCatalogRepository.ts';
+import type { CollectionCatalogInput } from './CollectionCatalogRepository.ts';
 import { YamlFrontmatterValidator } from '../validator/YamlFrontmatterValidator.ts';
 
 export type SkillSummary = {
@@ -19,7 +21,12 @@ export type SkillSummary = {
     sources: string[];
 };
 
-export type Discovery = { skills: SkillSummary[]; warnings: string[]; sources?: string[] };
+export type Discovery = {
+    skills: SkillSummary[];
+    warnings: string[];
+    sources?: string[];
+    globalCatalogUnavailable?: boolean;
+};
 export type CollectionSource = {
     directory: string;
     label: string;
@@ -42,11 +49,19 @@ export class SkillDiscoveryRepository {
         this.metadata = metadata;
     }
 
-    read(sources: CollectionSource[]): Discovery {
+    read(sources: CollectionSource[], checkedGlobal?: CollectionCatalogInput): Discovery {
         const skills = new Map<string, SkillSummary>();
         const warnings: string[] = [];
 
-        for (const source of sources) {
+        const selected = checkedGlobal
+            ? sources.filter(
+                  (s) =>
+                      s.label !== 'global' &&
+                      !this.sameDirectory(s.directory, join(checkedGlobal.collection, 'skills')),
+              )
+            : sources;
+        const labels = new Set(selected.map((source) => source.label));
+        for (const source of selected) {
             try {
                 this.readSource(source, skills, warnings);
             } catch {
@@ -56,7 +71,34 @@ export class SkillDiscoveryRepository {
             }
         }
 
+        // Apply the independent catalog byte budget after scanning other origins.
+        // Never retry a rejected catalog with the more permissive directory scanner.
+        let globalCatalogUnavailable = false;
+        if (checkedGlobal) {
+            try {
+                const { value, packagePaths } = new CollectionCatalogRepository().read(
+                    checkedGlobal,
+                );
+                for (const { name, description, path } of value.skills) {
+                    const canonicalPath = packagePaths.get(path)!;
+                    const existing = skills.get(canonicalPath);
+                    if (existing) existing.sources.push('global');
+                    else
+                        skills.set(canonicalPath, {
+                            name,
+                            description,
+                            canonicalPath,
+                            sources: ['global'],
+                        });
+                }
+                labels.add('global');
+            } catch {
+                warnings.push('Checked global catalog unavailable or stale.');
+                globalCatalogUnavailable = true;
+            }
+        }
         return {
+            ...(globalCatalogUnavailable ? { globalCatalogUnavailable } : {}),
             skills: [...skills.values()].sort(
                 (left, right) =>
                     left.name.localeCompare(right.name, 'en') ||
@@ -64,8 +106,17 @@ export class SkillDiscoveryRepository {
                     this.comparePath(left.canonicalPath, right.canonicalPath),
             ),
             warnings,
-            sources: [...new Set(sources.map((source) => source.label))],
+            sources: [...labels],
         };
+    }
+
+    private sameDirectory(directory: string, checked: string): boolean {
+        if (resolve(directory) === checked) return true;
+        try {
+            return realpathSync.native(directory) === realpathSync.native(checked);
+        } catch {
+            return false;
+        }
     }
 
     private comparePath(left: string, right: string): number {
