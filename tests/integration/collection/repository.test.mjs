@@ -447,6 +447,9 @@ test('decoded icon identity is independent of PNG color format, unused palette e
         pixelPng(8, 6, Array(4).fill(255)), pixelPng(16, 6, Array(8).fill(255)),
         pixelPng(1, 3, [0], [pngChunk('PLTE', Buffer.from([255, 255, 255, 1, 2, 3])), pngChunk('tRNS', Buffer.from([255]))]),
     ];
+    const rgba = [1, 127, 203, 99];
+    assert.equal(validator.validateCollectionPng('sample.png', pixelPng(8, 6, rgba)),
+        validator.validateCollectionPng('sample.png', pixelPng(16, 6, rgba.flatMap(channel => [channel, channel]))));
     const expected = validator.validateCollectionPng('white.png', white[0]);
     for (const png of white) assert.equal(validator.validateCollectionPng('white.png', png), expected);
     assert.notEqual(validator.validateCollectionPng('black.png', pixelPng(8, 0, [0])), expected);
@@ -723,6 +726,7 @@ test('inherited Git index overrides cannot hide tracked root scratch', (t) => {
 test('public hygiene identifies location and category without echoing sensitive-looking bytes', () => {
     for (const content of ['ghp_' + 'A'.repeat(36), '-----BEGIN ' + 'PRIVATE KEY-----',
     '/' + 'Users' + '/example/data', '/' + 'root' + '/.config/tool', '/' + 'workspace' + '/private-project', 'https://' + 'user:pass' + '@example.org']) {
+        assert.throws(() => new CollectionValidator().checkPublicHygieneBytes('ascii.bin', Buffer.from(content)), /possible/);
         assert.throws(() => new CollectionValidator().checkPublicHygiene('example.txt', `Heading\n${content}`), (error) => {
             assert.match(error.message, /example\.txt:2: possible/);
             assert.ok(!error.message.includes(content));

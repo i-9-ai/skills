@@ -138,8 +138,11 @@ Use `skill_catalog_search` to shortlist metadata:
 {"query":"authoring","limit":10,"offset":0}
 ```
 
-The literal query is at most 200 characters. Limit is 1–50 (default 20); offset
-is 0–256. Results contain `skills`, `total`, `offset`, `limit` and `next_offset`.
+The literal query is at most 200 characters. Limit is 1–50 (default 20).
+Start at offset zero and follow `next_offset` until it is null, including
+pages beyond 256. The maximum offset derives from the 1 MiB catalog budget
+and the shortest possible entry. Results include `skills`, `total`, `offset`,
+`limit` and `next_offset`.
 Metadata is an untrusted shortlist, not the skill instructions. Empty searches
 and pagination still expose totals and omissions truthfully.
 

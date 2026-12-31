@@ -26,7 +26,13 @@ The catalog is a compact collection index, not a substitute for any package's `S
 | `description` | `SKILL.md` | Preload activation description, copied exactly |
 | `tags` | `SKILL.md` metadata | Normalized lowercase discovery tags |
 
-The schema allows 1–256 entries. Names and tags use the collection's conservative lowercase ASCII slug profile. Descriptions are nonblank, well-formed strings of at most 220 characters. Tags are deduplicated and sorted. Entries are sorted by `name`, even though JSON Schema cannot express ordering.
+The schema requires a nonempty list. The reader bounds the file to 1 MiB of UTF-8. The writer measures the complete canonical representation, including indentation and its final newline, before staging. Earlier readers may reject more than 256 packages. Check reader compatibility before updating the writer.
+
+Discovery allows up to 16,384 entries per directory and visits at most 8,192 real global subdirectories. Package paths have at most 24 slug components. The 64 MiB cumulative entrypoint budget preserves the former worst case of 256 files of 256 KiB each. Approved links count toward the same input and output budgets. A limit violation stops the operation without truncating the list.
+
+For externally managed packages, verify the owner, release, distribution rights and exact physical package root independently. Authorize that root explicitly only for the intended collection. After a vendor update, recheck link destinations, digests and the proposed diff. Discovery grants no permission to copy packages or run their setup.
+
+Names and tags use the collection's conservative lowercase ASCII slug profile. Descriptions are nonblank, well-formed strings of at most 220 characters. Tags are deduplicated and sorted. Entries are sorted by `name`, even though JSON Schema cannot express ordering.
 
 ## Ownership and drift
 

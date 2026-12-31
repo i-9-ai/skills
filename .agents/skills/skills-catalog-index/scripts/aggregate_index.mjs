@@ -4,11 +4,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { strictJson, validateCatalogData } from "./catalog_data.mjs";
+import { MAX_CATALOG_BYTES, strictJson, validateCatalogData, validateCatalogEntry } from "./catalog_data.mjs";
 
 const SOURCE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const MAX_SOURCES = 64;
-const MAX_SOURCE_BYTES = 1024 * 1024;
 const MAX_TOTAL_SKILLS = 16_384;
 const MAX_INDEX_BYTES = 128 * 1024 * 1024;
 const MAX_HISTORY_RUNS = 4_096;
@@ -87,7 +86,7 @@ export function readSourceCatalog({ id, filename }) {
   requireSlug(id, "source id");
   requireCondition(typeof filename === "string" && path.basename(filename) === CATALOG_FILE,
     `source catalog must be named ${CATALOG_FILE}`);
-  const bytes = regularBytes(filename, `source catalog for ${id}`, MAX_SOURCE_BYTES);
+  const bytes = regularBytes(filename, `source catalog for ${id}`, MAX_CATALOG_BYTES);
   const value = parseJson(bytes, `source catalog for ${id}`);
   try { validateCatalogData(value); }
   catch (error) { throw new AggregateIndexError(`source catalog for ${id} is invalid: ${error.message}`); }
@@ -103,16 +102,21 @@ export function deriveAggregateIndex(sourceSpecifications) {
   requireCondition(Array.isArray(sourceSpecifications) && sourceSpecifications.length > 0 && sourceSpecifications.length <= MAX_SOURCES,
     `provide between 1 and ${MAX_SOURCES} sources`);
   const seen = new Set();
+  let total = 0;
   const sources = sourceSpecifications.map(source => {
     requireCondition(source && typeof source === "object", "source must be an object");
     requireSlug(source.id, "source id");
     requireCondition(!seen.has(source.id), "source ids must be distinct");
     seen.add(source.id);
-    return readSourceCatalog(source);
-  }).sort((left, right) => left.id.localeCompare(right.id));
-  const skills = sources.flatMap(source => source.skills.map(skill => ({ source_id: source.id, ...skill })))
-    .sort((left, right) => left.source_id.localeCompare(right.source_id) || left.name.localeCompare(right.name));
-  requireCondition(skills.length <= MAX_TOTAL_SKILLS, `aggregate index exceeds ${MAX_TOTAL_SKILLS} skills`);
+    const catalog = readSourceCatalog(source);
+    total += catalog.skills.length;
+    requireCondition(total <= MAX_TOTAL_SKILLS, `aggregate index exceeds ${MAX_TOTAL_SKILLS} skills`);
+    return catalog;
+  });
+
+  // Each source already has strictly sorted names. Match SQLite's binary slug order.
+  sources.sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  const skills = sources.flatMap(source => source.skills.map(skill => ({ source_id: source.id, ...skill })));
   return {
     schema_version: FORMAT_VERSION,
     format: "skills-aggregate-index",
@@ -543,8 +547,8 @@ function currentIndexFromDatabase(database) {
   requireCondition(Number(metadata.schema_version) === FORMAT_VERSION && metadata.format === "skills-aggregate-index"
     && metadata.history === "sqlite-sync-runs", "SQLite index has an unsupported schema; rebuild it explicitly to start a new history");
   validateMigrationLedger(database);
-  const sources = database.prepare("SELECT id, catalog_ref, catalog_sha256, skill_count FROM sources ORDER BY id").all();
-  const skills = database.prepare("SELECT source_id, name, path, description, tags_json FROM skills ORDER BY source_id, name").all()
+  const sources = database.prepare("SELECT id, catalog_ref, catalog_sha256, skill_count FROM sources ORDER BY id LIMIT ?").all(MAX_SOURCES + 1);
+  const skills = database.prepare("SELECT source_id, name, path, description, tags_json FROM skills ORDER BY source_id, name LIMIT ?").all(MAX_TOTAL_SKILLS + 1)
     .map(row => ({ source_id: row.source_id, name: row.name, path: row.path, description: row.description, tags: parseJson(Buffer.from(row.tags_json), "stored skill tags") }));
   return validateIndex({ schema_version: FORMAT_VERSION, format: metadata.format, sources, skills });
 }
@@ -686,24 +690,32 @@ function validateIndex(value) {
   requireCondition(value && typeof value === "object" && !Array.isArray(value), "aggregate index must be an object");
   requireCondition(value.schema_version === FORMAT_VERSION && value.format === "skills-aggregate-index", "unsupported aggregate index format");
   requireCondition(Array.isArray(value.sources) && Array.isArray(value.skills), "aggregate index must contain sources and skills");
+  requireCondition(value.sources.length <= MAX_SOURCES, "aggregate index has too many sources");
   const sourceIds = new Set();
   for (const source of value.sources) {
     requireCondition(source && typeof source === "object" && Object.keys(source).length === 4, "aggregate source has unexpected fields");
     requireSlug(source.id, "aggregate source id"); requireCondition(!sourceIds.has(source.id), "aggregate source ids must be distinct"); sourceIds.add(source.id);
     requireCondition(source.catalog_ref === `${source.id}/skills-catalog.json`, "aggregate source has invalid catalog reference");
     requireCondition(typeof source.catalog_sha256 === "string" && /^[a-f0-9]{64}$/.test(source.catalog_sha256), "aggregate source has invalid catalog digest");
-    requireCondition(Number.isInteger(source.skill_count) && source.skill_count >= 1 && source.skill_count <= 256, "aggregate source has invalid skill count");
+    requireCondition(Number.isInteger(source.skill_count) && source.skill_count >= 1 && source.skill_count <= MAX_TOTAL_SKILLS, "aggregate source has invalid skill count");
   }
   requireCondition(value.skills.length <= MAX_TOTAL_SKILLS, "aggregate index has too many skills");
+  // A stored projection must fit its source file even with all optional whitespace removed.
+  const envelopeBytes = Buffer.byteLength('{"schema_version":1,"skills":[]}');
   let previous = ""; const count = new Map();
+  let sourceBytes = 0;
   for (const skill of value.skills) {
     requireCondition(skill && typeof skill === "object" && Object.keys(skill).length === 5, "aggregate skill has unexpected fields");
-    requireCondition(sourceIds.has(skill.source_id), "aggregate skill names an unknown source");
-    try { validateCatalogData({ schema_version: 1, skills: [Object.fromEntries(Object.entries(skill).filter(([key]) => key !== "source_id"))] }); }
+    const { source_id, ...entry } = skill;
+    requireCondition(sourceIds.has(source_id), "aggregate skill names an unknown source");
+    try { validateCatalogEntry(entry); }
     catch (error) { throw new AggregateIndexError(`aggregate skill is invalid: ${error.message}`); }
-    const key = `${skill.source_id}\0${skill.name}`;
+    const key = skillKey(skill);
     requireCondition(key > previous, "aggregate skills must be distinct and sorted"); previous = key;
-    count.set(skill.source_id, (count.get(skill.source_id) ?? 0) + 1);
+    const prior = count.get(source_id) ?? 0;
+    sourceBytes = (prior === 0 ? envelopeBytes : sourceBytes + 1) + Buffer.byteLength(JSON.stringify(entry));
+    requireCondition(sourceBytes <= MAX_CATALOG_BYTES, `aggregate source ${source_id} exceeds ${MAX_CATALOG_BYTES} bytes`);
+    count.set(source_id, prior + 1);
   }
   for (const source of value.sources) requireCondition(count.get(source.id) === source.skill_count, "aggregate source skill count disagrees with skills");
   return value;
@@ -794,9 +806,9 @@ function validateSourceHistory(row, sourceId) {
   requireCondition(row.catalog_ref === `${sourceId}/${CATALOG_FILE}`, "history contains an invalid source catalog reference");
   validDigestOrNull(row.previous_catalog_sha256, "historical previous catalog digest");
   validDigestOrNull(row.catalog_sha256, "historical catalog digest");
-  requireCondition(Number.isInteger(row.previous_skill_count) && row.previous_skill_count >= 0 && row.previous_skill_count <= 256,
+  requireCondition(Number.isInteger(row.previous_skill_count) && row.previous_skill_count >= 0 && row.previous_skill_count <= MAX_TOTAL_SKILLS,
     "history contains an invalid previous source skill count");
-  requireCondition(Number.isInteger(row.source_skill_count) && row.source_skill_count >= 0 && row.source_skill_count <= 256,
+  requireCondition(Number.isInteger(row.source_skill_count) && row.source_skill_count >= 0 && row.source_skill_count <= MAX_TOTAL_SKILLS,
     "history contains an invalid source skill count");
   requireCondition((row.source_change === "added" && row.previous_catalog_sha256 === null && row.catalog_sha256 !== null)
     || (row.source_change === "changed" && row.previous_catalog_sha256 !== null && row.catalog_sha256 !== null
@@ -816,7 +828,7 @@ function validateSourceHistory(row, sourceId) {
 function parseHistoricalSkill(value, label, name) {
   if (value === null) return null;
   const parsed = parseJson(Buffer.from(value), label);
-  try { validateCatalogData({ schema_version: 1, skills: [parsed] }); }
+  try { validateCatalogEntry(parsed); }
   catch (error) { throw new AggregateIndexError(`${label} is invalid: ${error.message}`); }
   requireCondition(parsed.name === name, `${label} names a different skill`);
   return parsed;

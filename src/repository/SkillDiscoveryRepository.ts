@@ -172,7 +172,7 @@ export class SkillDiscoveryRepository {
             if (!before.isFile() || before.nlink !== 1 || before.size > MAX_FILE_BYTES)
                 throw new Error('Unsafe entrypoint');
 
-            const bytes = Buffer.alloc(MAX_FILE_BYTES + 1);
+            const bytes = Buffer.alloc(before.size + 1);
             let length = 0;
 
             while (length < bytes.length) {
@@ -183,7 +183,7 @@ export class SkillDiscoveryRepository {
 
             const after = fstatSync(descriptor);
             if (
-                length > MAX_FILE_BYTES ||
+                length !== before.size ||
                 before.size !== after.size ||
                 before.mtimeMs !== after.mtimeMs ||
                 before.ctimeMs !== after.ctimeMs

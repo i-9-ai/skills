@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { MAX_CATALOG_ENTRIES } from '../../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
 import { Command, Flags } from '@oclif/core';
 import { SkillCatalogService } from '../../service/SkillCatalogService.ts';
 
@@ -24,7 +25,7 @@ export default class CatalogSearchCommand extends Command {
             description: 'Number of matching entries to skip.',
             default: 0,
             min: 0,
-            max: 256,
+            max: MAX_CATALOG_ENTRIES,
         }),
     };
 

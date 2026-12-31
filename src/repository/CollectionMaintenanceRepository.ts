@@ -6,6 +6,7 @@ import { SafeRoot } from '../../.agents/skills/skill-authoring/scripts/lib/files
 import { validateSkill } from '../../.agents/skills/skill-authoring/scripts/skill_tools.mjs';
 import {
     deriveCatalog,
+    previewCatalog,
     strictJson,
     syncCatalog,
     checkCatalog,
@@ -197,10 +198,20 @@ export class CollectionMaintenanceRepository {
         try {
             if (!complete) throw new Error('Incomplete inventory prevents catalog derivation.');
             // The helper remains the only authority for canonical layout and metadata bytes.
-            expected = this.validator.encode(deriveCatalog(root.path, { layout: input.layout }));
+            const options = { layout: input.layout };
+            if (status === 'malformed') {
+                expected = this.validator.encode(deriveCatalog(root.path, options));
+            } else {
+                const { current, next } = previewCatalog(root.path, options);
+                if (
+                    current.mode !== before.mode ||
+                    (before.bytes && !current.bytes?.equals(before.bytes))
+                ) {
+                    throw new Error('Catalog changed during audit.');
+                }
+                expected = next;
+            }
             if (status === 'current' && !before.bytes!.equals(expected)) status = 'stale';
-            if (['current', 'missing', 'stale'].includes(status))
-                syncCatalog(root.path, { layout: input.layout, dryRun: true });
         } catch {
             expected = null;
             if (status !== 'malformed') status = 'unavailable';

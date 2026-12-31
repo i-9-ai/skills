@@ -2,8 +2,10 @@
 // Read-only schema-v1 decoder bundled for standalone distribution.
 // Keep its accepted catalog format aligned with skills-catalog; parity is tested.
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const MAX_CATALOG_BYTES = 1024 * 1024;
-const MAX_PACKAGES = 256;
+export const MAX_CATALOG_BYTES = 1024 * 1024;
+// Even without separators, a 1 MiB manifest cannot contain more entries.
+const MIN_ENTRY_BYTES = Buffer.byteLength('{"name":"a","path":"skills/a","description":"x","tags":[]}');
+const MAX_CATALOG_ENTRIES = Math.floor(MAX_CATALOG_BYTES / MIN_ENTRY_BYTES);
 const MAX_JSON_DEPTH = 64;
 
 export class CatalogError extends Error {
@@ -122,29 +124,33 @@ function validateCatalogPath(value, name) {
   return value;
 }
 
+export function validateCatalogEntry(entry) {
+  const fields = ['name', 'path', 'description', 'tags'];
+  exactFields(entry, fields, 'catalog entry');
+  validSlug(entry.name, 'catalog skill name');
+  validateCatalogPath(entry.path, entry.name);
+  requireCondition(typeof entry.description === 'string' && entry.description.trim() === entry.description
+    && entry.description.length > 0 && [...entry.description].length <= 220
+    && entry.description.isWellFormed() && !/[\x00-\x1f\x7f]/u.test(entry.description),
+  'catalog description must be nonblank and at most 220 characters');
+  requireCondition(Array.isArray(entry.tags) && entry.tags.length <= 16, 'catalog tags must be a bounded array');
+  const tags = entry.tags.map(tag => validSlug(tag, 'catalog tag', 48));
+  requireCondition(new Set(tags).size === tags.length && [...tags].sort().every((tag, index) => tag === tags[index]),
+    'catalog tags must be distinct and sorted');
+}
+
 export function validateCatalogData(value) {
   exactFields(value, ['schema_version', 'skills'], 'catalog');
   requireCondition(value.schema_version === 1, 'catalog schema_version must be 1');
-  requireCondition(Array.isArray(value.skills) && value.skills.length > 0 && value.skills.length <= MAX_PACKAGES,
-    `catalog must contain between 1 and ${MAX_PACKAGES} skills`);
-  const fields = ['name', 'path', 'description', 'tags'];
+  requireCondition(Array.isArray(value.skills) && value.skills.length > 0 && value.skills.length <= MAX_CATALOG_ENTRIES,
+    `catalog must contain between 1 and ${MAX_CATALOG_ENTRIES} skills`);
   const names = new Set(); const paths = new Set();
   for (const entry of value.skills) {
-    exactFields(entry, fields, 'catalog entry');
-    validSlug(entry.name, 'catalog skill name');
+    validateCatalogEntry(entry);
     requireCondition(!names.has(entry.name), 'catalog skill names must be distinct');
     names.add(entry.name);
-    validateCatalogPath(entry.path, entry.name);
     requireCondition(!paths.has(entry.path), 'catalog paths must be distinct');
     paths.add(entry.path);
-    requireCondition(typeof entry.description === 'string' && entry.description.trim() === entry.description
-      && entry.description.length > 0 && [...entry.description].length <= 220
-      && entry.description.isWellFormed() && !/[\x00-\x1f\x7f]/u.test(entry.description),
-    'catalog description must be nonblank and at most 220 characters');
-    requireCondition(Array.isArray(entry.tags) && entry.tags.length <= 16, 'catalog tags must be a bounded array');
-    const tags = entry.tags.map(tag => validSlug(tag, 'catalog tag', 48));
-    requireCondition(new Set(tags).size === tags.length && [...tags].sort().every((tag, index) => tag === tags[index]),
-      'catalog tags must be distinct and sorted');
   }
   requireCondition([...names].sort().every((name, index) => name === value.skills[index].name),
     'catalog skills must be sorted by name');

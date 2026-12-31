@@ -140,8 +140,12 @@ test('discovery accepts standard nested host metadata but rejects YAML aliases a
 
 test('discovery rejects oversized, linked and hard-linked entrypoints', (t) => {
     const root = fixture(t);
-    packageAt(join(root, 'large'), 'large');
-    writeFileSync(join(root, 'large', 'SKILL.md'), 'x'.repeat(131073));
+    const content = '---\nname: boundary\ndescription: A bounded package.\n---\n';
+    for (const size of [131072, 131073]) {
+        const directory = join(root, String(size));
+        mkdirSync(directory);
+        writeFileSync(join(directory, 'SKILL.md'), content.padEnd(size, 'x'));
+    }
     const outside = join(root, 'outside.md');
     writeFileSync(outside, '---\nname: outside\ndescription: private\n---');
     mkdirSync(join(root, 'symbolic'));
@@ -150,7 +154,10 @@ test('discovery rejects oversized, linked and hard-linked entrypoints', (t) => {
     linkSync(outside, join(root, 'hard', 'SKILL.md'));
 
     const result = new SkillDiscoveryRepository().read([{ directory: root, label: 'project' }]);
-    assert.equal(result.skills.length, 0);
+    assert.deepEqual(
+        result.skills.map((skill) => skill.name),
+        ['boundary'],
+    );
     assert.equal(result.warnings.length, 3);
 });
 

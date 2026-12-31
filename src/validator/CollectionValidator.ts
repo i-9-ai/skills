@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { validateCatalogData } from '../../.agents/skills/skills-catalog/scripts/catalog_tools.mjs';
+import type { CollectionCatalogData } from '../repository/CollectionCatalogRepository.ts';
 import { CollectionValidationError } from './CollectionValidationError.ts';
-// SPDX-License-Identifier: Apache-2.0
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { publicSourceHostname } from '../../.agents/skills/skill-authoring/scripts/lib/public-host.mjs';
@@ -80,6 +81,9 @@ export class CollectionValidator {
     checkPublicHygieneBytes(relative: string, payload: Uint8Array) {
         this.checkPublicHygiene(relative, Buffer.from(payload).toString('latin1'));
 
+        // Every protected marker includes literal ASCII, which requires a zero byte in UTF-16.
+        if (!payload.includes(0)) return;
+
         // UTF-16 markers otherwise contain NULs in the byte-oriented view. Check
         // both byte orders and alignments, including embedded text without a BOM.
         for (const encoding of ['utf-16le', 'utf-16be']) {
@@ -93,55 +97,27 @@ export class CollectionValidator {
     }
 
     validateCatalog(value: unknown, files: ReadonlySet<string>, directories: ReadonlySet<string>) {
-        const catalog = this.exactFields(value, ['schema_version', 'skills'], 'catalog');
-        this.requireCondition(Array.isArray(catalog.skills), 'catalog must contain a skills array');
-        this.requireCondition(catalog.schema_version === 1, 'catalog schema_version must be 1');
-        this.requireCondition(
-            catalog.skills.length > 0 && catalog.skills.length <= 256,
-            'catalog must contain between 1 and 256 packages',
-        );
+        let catalog: CollectionCatalogData;
+        try {
+            catalog = validateCatalogData(value) as CollectionCatalogData;
+        } catch (error) {
+            throw new CollectionValidationError((error as Error).message);
+        }
+
         const names = new Set<string>();
         const packages = new Set<string>();
-        for (const item of catalog.skills) {
-            const entry = this.exactFields(
-                item,
-                ['name', 'path', 'description', 'tags'],
-                'catalog entry',
-            );
-            const name = this.slug(entry.name, 'catalog skill name');
-            this.requireCondition(!names.has(name), 'catalog names must be distinct');
-            names.add(name);
-            const expected = `.agents/skills/${name}`;
+        for (const { name, path } of catalog.skills) {
             this.requireCondition(
-                entry.path === expected,
+                path === `.agents/skills/${name}`,
                 'catalog path must be .agents/skills/<name>',
             );
-            this.nonblank(entry.description, 'catalog description', 220);
             this.requireCondition(
-                Array.isArray(entry.tags) && entry.tags.length <= 16,
-                'catalog tags must be a bounded array',
-            );
-            const tags = entry.tags.map((tag) => this.slug(tag, 'catalog tag'));
-            this.requireCondition(
-                new Set(tags).size === tags.length &&
-                    [...tags].sort().every((tag, index) => tag === tags[index]),
-                'catalog tags must be distinct and sorted',
-            );
-            this.requireCondition(
-                files.has(`${expected}/SKILL.md`),
+                files.has(`${path}/SKILL.md`),
                 `catalog package is missing: ${name}`,
             );
-            packages.add(expected);
+            names.add(name);
+            packages.add(path);
         }
-        this.requireCondition(
-            [...names]
-                .sort()
-                .every(
-                    (name, index) =>
-                        name === (catalog.skills as Array<Record<string, unknown>>)[index].name,
-                ),
-            'catalog skills must be sorted by name',
-        );
         const actual = new Set(
             [...directories].filter(
                 (relative) =>
@@ -357,6 +333,17 @@ export class CollectionValidator {
         const rgba = Buffer.alloc(width * 8);
 
         for (const row of rows) {
+            // RGBA8 maps directly to RGBA16. Ignore hidden color under fully transparent pixels.
+            if (colorType === 6 && bitDepth === 8) {
+                for (let i = 0; i < row.length; i += 4) {
+                    for (let channel = i; channel < i + 4; channel++) {
+                        rgba.writeUInt16BE(row[i + 3] === 0 ? 0 : row[channel] * 257, channel * 2);
+                    }
+                }
+                digest.update(rgba);
+                continue;
+            }
+
             for (let pixel = 0; pixel < width; pixel += 1) {
                 const samples = Array.from({ length: channels }, (_, channel) => {
                     const bit = (pixel * channels + channel) * bitDepth;
